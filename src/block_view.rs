@@ -480,6 +480,11 @@ impl BlockTerminal {
         (handle.offset().y, handle.max_offset().height)
     }
 
+    /// Where the output list was last drawn.
+    pub fn list_bounds(&self) -> Bounds<Pixels> {
+        self.rows.0.borrow().base_handle.bounds()
+    }
+
     /// The tab's label: the running command, else the current directory.
     pub fn title(&self) -> SharedString {
         if self.running.is_some() || self.grid.is_some() {
