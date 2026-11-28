@@ -1,33 +1,26 @@
 //! Terminal core using Alacritty's Term
 
 use alacritty_terminal::{
-    Term,
     event::{Event as AlacTermEvent, EventListener, Notify, WindowSize},
     event_loop::{EventLoop, Msg, Notifier},
     grid::Dimensions,
     index::{Column, Line, Point as AlacPoint},
     sync::FairMutex,
-    term::{Config, TermMode, RenderableCursor, cell::Cell},
-    tty,
+    term::{cell::Cell, Config, RenderableCursor, TermMode},
+    tty, Term,
 };
 use anyhow::{Context as _, Result};
-use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use gpui::*;
-use std::sync::Arc;
-use std::path::PathBuf;
 use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 // Terminal key context (like Input's CONTEXT)
 pub const TERMINAL_CONTEXT: &str = "Terminal";
 
 // Terminal actions - Tab must be handled by action to prevent focus navigation
-actions!(
-    terminal,
-    [
-        SendTab,
-        SendShiftTab,
-    ]
-);
+actions!(terminal, [SendTab, SendShiftTab,]);
 
 /// Initialize terminal keybindings
 pub fn init(cx: &mut App) {
@@ -35,6 +28,15 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("tab", SendTab, Some(TERMINAL_CONTEXT)),
         KeyBinding::new("shift-tab", SendShiftTab, Some(TERMINAL_CONTEXT)),
     ]);
+}
+
+/// What to run on the grid.
+pub struct Program {
+    pub name: String,
+    pub path: String,
+    pub args: Vec<String>,
+    pub working_directory: PathBuf,
+    pub env: std::collections::HashMap<String, String>,
 }
 
 /// Indexed cell (from Zed)
@@ -83,7 +85,8 @@ impl Default for TerminalContent {
 #[derive(Clone, Debug)]
 pub enum Event {
     TitleChanged,
-    CloseTerminal,
+    /// The program ended.
+    Exited,
     Bell,
     Wakeup,
 }
@@ -167,19 +170,20 @@ impl EventListener for ZedListener {
 
 /// A single terminal session with PTY
 pub struct TerminalSession {
-    pub id: usize,
-    pub name: String,
     term: Arc<FairMutex<Term<ZedListener>>>,
     pty_tx: Notifier,
     _io_thread: Option<std::thread::JoinHandle<()>>,
     bounds: TerminalBounds,
     title: String,
-    pub last_content: TerminalContent,  // Cache like Zed does
-    events: VecDeque<AlacTermEvent>,    // Event queue
+    pub last_content: TerminalContent, // Cache like Zed does
+    events: VecDeque<AlacTermEvent>,   // Event queue
 }
 
 impl TerminalSession {
-    pub fn new_with_sender(id: usize, name: String, working_directory: Option<PathBuf>, events_tx: UnboundedSender<AlacTermEvent>, cx: &mut App) -> Result<Self> {
+    pub fn new_with_sender(
+        program: Program,
+        events_tx: UnboundedSender<AlacTermEvent>,
+    ) -> Result<Self> {
         // Create Alacritty configuration
         let config = Config {
             scrolling_history: 10000,
@@ -195,31 +199,13 @@ impl TerminalSession {
 
         let term = Arc::new(FairMutex::new(term));
 
-        // Determine shell to use
-        let shell = if cfg!(target_os = "windows") {
-            // Try PowerShell first, fallback to cmd
-            if let Ok(pwsh_path) = which::which("pwsh") {
-                tty::Shell::new(pwsh_path.to_string_lossy().to_string(), vec![])
-            } else if let Ok(ps_path) = which::which("powershell") {
-                tty::Shell::new(ps_path.to_string_lossy().to_string(), vec![])
-            } else {
-                tty::Shell::new("cmd".to_string(), vec![])
-            }
-        } else {
-            // Try bash first, fallback to sh
-            if let Ok(bash_path) = which::which("bash") {
-                tty::Shell::new(bash_path.to_string_lossy().to_string(), vec![])
-            } else {
-                tty::Shell::new("sh".to_string(), vec![])
-            }
-        };
-
+        let name = program.name.clone();
         // Set up PTY options
         let pty_options = tty::Options {
-            shell: Some(shell),
-            working_directory: working_directory.clone(),
+            shell: Some(tty::Shell::new(program.path, program.args)),
+            working_directory: Some(program.working_directory),
             drain_on_exit: true,
-            env: Default::default(),
+            env: program.env,
         };
 
         // Create PTY
@@ -231,7 +217,7 @@ impl TerminalSession {
             term.clone(),
             ZedListener(events_tx),
             pty,
-            true, // drain_on_exit
+            true,  // drain_on_exit
             false, // hold
         )
         .context("failed to create event loop")?;
@@ -240,8 +226,6 @@ impl TerminalSession {
         let _io_thread = event_loop.spawn();
 
         Ok(Self {
-            id,
-            name: name.clone(),
             term,
             pty_tx: Notifier(pty_tx),
             _io_thread: None,
@@ -251,43 +235,6 @@ impl TerminalSession {
             events: VecDeque::with_capacity(10),
         })
     }
-    
-    /*
-    /// Subscribe to terminal events (Zed approach) - DISABLED due to async API mismatch
-    pub fn subscribe(mut events_rx: UnboundedReceiver<AlacTermEvent>, entity: Entity<Terminal>, cx: &mut Context<Terminal>) {
-        cx.spawn(|_terminal, mut cx| async move {
-            use futures::StreamExt;
-            
-            // Wait for events from alacritty and notify GPUI to repaint
-            while let Some(event) = events_rx.next().await {
-                // Process event and trigger repaint
-                _ = entity.update(&mut cx, |terminal, cx| -> Result<()> {
-                    if let Some(session) = terminal.active_session_mut() {
-                        match event {
-                            AlacTermEvent::Wakeup => {
-                                // Terminal content changed - trigger repaint
-                                cx.notify();
-                            }
-                            AlacTermEvent::Title(title) => {
-                                session.title = title;
-                                cx.notify();
-                            }
-                            AlacTermEvent::Bell => {
-                                cx.notify();
-                            }
-                            AlacTermEvent::Exit => {
-                                cx.notify();
-                            }
-                            _ => {}
-                        }
-                    }
-                    Ok(())
-                });
-            }
-            anyhow::Ok(())
-        }).detach();
-    }
-    */
 
     /// Set terminal size (from Zed)
     pub fn set_size(&mut self, new_bounds: TerminalBounds) {
@@ -301,16 +248,16 @@ impl TerminalSession {
     }
 
     /// Sync terminal content (from Zed)
-    pub fn sync(&mut self, window: &mut Window, cx: &mut Context<Terminal>) {
+    pub fn sync(&mut self, _window: &mut Window, cx: &mut Context<Terminal>) {
         // Update last_content from terminal (EXACT Zed approach)
         let term = self.term.lock();
         let old_content = self.last_content.clone();
         self.last_content = Self::make_content(&term, &self.last_content);
-        
+
         // Check if content actually changed to trigger repaint
         let content_changed = old_content.cells.len() != self.last_content.cells.len()
             || old_content.cursor.point != self.last_content.cursor.point;
-            
+
         if content_changed {
             drop(term); // Release the lock before notifying
             cx.notify();
@@ -320,7 +267,7 @@ impl TerminalSession {
     /// Make terminal content from Alacritty term (from Zed - EXACT copy)
     fn make_content(
         term: &parking_lot::lock_api::MutexGuard<parking_lot::RawMutex, Term<ZedListener>>,
-        last_content: &TerminalContent
+        last_content: &TerminalContent,
     ) -> TerminalContent {
         let content = term.renderable_content();
 
@@ -336,8 +283,11 @@ impl TerminalSession {
         // Get cursor char
         let cursor_char = {
             let cursor_point = content.cursor.point;
-            cells.iter()
-                .find(|ic| ic.point.line == cursor_point.line && ic.point.column == cursor_point.column)
+            cells
+                .iter()
+                .find(|ic| {
+                    ic.point.line == cursor_point.line && ic.point.column == cursor_point.column
+                })
                 .map(|ic| ic.c)
                 .unwrap_or(' ')
         };
@@ -364,7 +314,7 @@ impl TerminalSession {
     }
 
     /// Process pending events (deprecated - events are now handled via subscribe)
-    pub fn process_events(&mut self, cx: &mut Context<Terminal>) -> Vec<Event> {
+    pub fn process_events(&mut self, _cx: &mut Context<Terminal>) -> Vec<Event> {
         // Events are now processed in the subscribe method
         Vec::new()
     }
@@ -377,15 +327,21 @@ impl TerminalSession {
         // Clear the terminal by writing ANSI escape sequence
         self.send_input("\x1b[2J\x1b[H");
     }
-    
+
     /// Scroll the terminal - from Zed
     pub fn scroll(&mut self, scroll: alacritty_terminal::grid::Scroll) {
         let mut term = self.term.lock();
         term.scroll_display(scroll);
     }
-    
+
     /// Send mouse event to terminal - from Zed
-    pub fn mouse_event(&mut self, point: AlacPoint, button: MouseButton, pressed: bool, sgr_mode: bool) {
+    pub fn mouse_event(
+        &mut self,
+        point: AlacPoint,
+        button: MouseButton,
+        pressed: bool,
+        sgr_mode: bool,
+    ) {
         if sgr_mode {
             // SGR extended mouse mode (CSI < ... M or m)
             // Format: ESC[<button;x;y(M for press, m for release)
@@ -395,31 +351,49 @@ impl TerminalSession {
                 MouseButton::Right => 2,
                 _ => return,
             };
-            
+
             let x = point.column.0 + 1;
             let y = point.line.0 + 1;
             let event_char = if pressed { 'M' } else { 'm' };
-            
+
             let sequence = format!("\x1b[<{};{};{}{}", button_code, x, y, event_char);
             self.send_input(&sequence);
         } else {
             // Simple mouse reporting for X10 mouse mode
             // Format: ESC[M<button><x+32><y+32>
             let button_code: u8 = match button {
-                MouseButton::Left => if pressed { 0 } else { 3 },
-                MouseButton::Middle => if pressed { 1 } else { 3 },
-                MouseButton::Right => if pressed { 2 } else { 3 },
+                MouseButton::Left => {
+                    if pressed {
+                        0
+                    } else {
+                        3
+                    }
+                }
+                MouseButton::Middle => {
+                    if pressed {
+                        1
+                    } else {
+                        3
+                    }
+                }
+                MouseButton::Right => {
+                    if pressed {
+                        2
+                    } else {
+                        3
+                    }
+                }
                 _ => return,
             };
-            
-            let x = (point.column.0 as u8 + 32 + 1).min(255);
-            let y = (point.line.0 as u8 + 32 + 1).min(255);
-            
+
+            let x = (point.column.0 as u8 + 32 + 1);
+            let y = (point.line.0 as u8 + 32 + 1);
+
             let bytes = vec![27, b'[', b'M', button_code + 32, x, y];
             self.pty_tx.notify(bytes);
         }
     }
-    
+
     /// Send mouse move event to terminal - from Zed
     pub fn mouse_move_event(&mut self, point: AlacPoint, sgr_mode: bool) {
         if sgr_mode {
@@ -428,20 +402,20 @@ impl TerminalSession {
             let button_code: u8 = 35; // Move with no button
             let x = point.column.0 + 1;
             let y = point.line.0 + 1;
-            
+
             let sequence = format!("\x1b[<{};{};{}M", button_code, x, y);
             self.send_input(&sequence);
         } else {
             // X10 mouse move report
             let button_code: u8 = 32 + 3; // Move with no button
-            let x = (point.column.0 as u8 + 32 + 1).min(255);
-            let y = (point.line.0 as u8 + 32 + 1).min(255);
-            
+            let x = (point.column.0 as u8 + 32 + 1);
+            let y = (point.line.0 as u8 + 32 + 1);
+
             let bytes = vec![27, b'[', b'M', button_code, x, y];
             self.pty_tx.notify(bytes);
         }
     }
-    
+
     /// Send mouse scroll event to terminal - for programs like btop
     pub fn mouse_scroll_event(&mut self, point: AlacPoint, scroll_up: bool) {
         // Mouse wheel report using SGR extended mode (CSI < ... M)
@@ -449,182 +423,95 @@ impl TerminalSession {
         let button = if scroll_up { 64 } else { 65 };
         let x = point.column.0 + 1;
         let y = point.line.0 + 1;
-        
+
         // SGR extended mouse mode
         let sequence = format!("\x1b[<{};{};{}M", button, x, y);
         self.send_input(&sequence);
     }
 }
 
-/// Terminal with multiple sessions
+/// A program on the character grid: a pseudo terminal and its screen.
 pub struct Terminal {
     focus_handle: FocusHandle,
-    sessions: Vec<TerminalSession>,
-    active_session: usize,
-    next_session_id: usize,
-    // LEAK TEST: Large field to detect if Terminal instances are leaking (10MB)
-    leak_test: [u8; 500_000],
+    session: TerminalSession,
 }
 
 impl Terminal {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Result<Self> {
-        let focus_handle = cx.focus_handle();
-        let mut terminal = Self {
-            focus_handle,
-            sessions: Vec::new(),
-            active_session: 0,
-            next_session_id: 0,
-            leak_test: [0u8; 500_000],
-        };
+    /// Start `program`. This is separate from [`Terminal::new`] so a failure
+    /// is reported before a view exists.
+    pub fn start(program: Program) -> Result<(TerminalSession, UnboundedReceiver<AlacTermEvent>)> {
+        let (events_tx, events_rx) = unbounded();
+        let session = TerminalSession::new_with_sender(program, events_tx)?;
+        Ok((session, events_rx))
+    }
 
-        // Create initial session and get events channel
-        let events_rx = terminal.add_session(None, cx)?;
-        
-        // Subscribe to events (EXACT Zed pattern) - this is the key to real-time updates!
+    pub fn new(
+        session: TerminalSession,
+        mut events_rx: UnboundedReceiver<AlacTermEvent>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.spawn(async move |terminal, cx| {
             use futures::StreamExt;
-            use futures::FutureExt;
-            let mut events_rx = events_rx;
-            
-            // Wait for events from alacritty and notify GPUI to repaint (EXACT pattern from our codebase)
-            while let Some(event) = events_rx.next().await {
-                // Process the first event immediately for lowered latency
-                cx.update(|cx| {
-                    terminal.update(cx, |terminal, cx| {
-                        if let Some(session) = terminal.active_session_mut() {
-                            Self::process_terminal_event(session, &event, cx);
-                        }
-                    }).ok();
-                }).ok();
-
-                // Batch additional events for efficiency (from Zed)
-                'outer: loop {
-                    let mut events = Vec::new();
-                    let mut timer = cx
-                        .background_executor()
-                        .timer(std::time::Duration::from_millis(4))
-                        .fuse();
-                    let mut wakeup = false;
-                    
-                    loop {
-                        futures::select_biased! {
-                            _ = timer => break,
-                            event = events_rx.next() => {
-                                if let Some(event) = event {
-                                    if matches!(event, AlacTermEvent::Wakeup) {
-                                        wakeup = true;
-                                    } else {
-                                        events.push(event);
-                                    }
-
-                                    if events.len() > 100 {
-                                        break;
-                                    }
-                                } else {
-                                    break;
-                                }
-                            },
-                        }
+            while let Some(first) = events_rx.next().await {
+                // Everything that arrives within a frame is drawn once.
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(4))
+                    .await;
+                let mut events = vec![first];
+                while let Ok(event) = events_rx.try_recv() {
+                    events.push(event);
+                }
+                let updated = terminal.update(cx, |terminal, cx| {
+                    for event in events {
+                        Self::process_terminal_event(&mut terminal.session, event, cx);
                     }
-
-                    if events.is_empty() && !wakeup {
-                        smol::future::yield_now().await;
-                        break 'outer;
-                    }
-
-                    cx.update(|cx| {
-                        terminal.update(cx, |terminal, cx| {
-                            if let Some(session) = terminal.active_session_mut() {
-                                if wakeup {
-                                    Self::process_terminal_event(session, &AlacTermEvent::Wakeup, cx);
-                                }
-
-                                for event in events {
-                                    Self::process_terminal_event(session, &event, cx);
-                                }
-                            }
-                        }).ok();
-                    }).ok();
-                    smol::future::yield_now().await;
+                });
+                if updated.is_err() {
+                    break;
                 }
             }
-
-            anyhow::Ok(())
         })
         .detach();
 
-        Ok(terminal)
+        Self {
+            focus_handle: cx.focus_handle(),
+            session,
+        }
     }
 
-    /// Process a single terminal event (extracted for reuse)
-    fn process_terminal_event(session: &mut TerminalSession, event: &AlacTermEvent, cx: &mut Context<Terminal>) {
+    /// Process a single terminal event.
+    fn process_terminal_event(
+        session: &mut TerminalSession,
+        event: AlacTermEvent,
+        cx: &mut Context<Terminal>,
+    ) {
         match event {
-            AlacTermEvent::Wakeup => {
-                // Terminal content changed - trigger repaint
-                cx.notify();
-            }
+            // The program asked the terminal a question; some wait for the answer.
+            AlacTermEvent::PtyWrite(reply) => session.send_input(&reply),
             AlacTermEvent::Title(title) => {
-                session.title = title.clone();
+                session.title = title;
                 cx.notify();
             }
-            AlacTermEvent::Bell => {
-                cx.notify();
-            }
-            AlacTermEvent::Exit => {
-                cx.notify();
-            }
+            AlacTermEvent::Exit | AlacTermEvent::ChildExit(_) => cx.emit(Event::Exited),
+            AlacTermEvent::Wakeup | AlacTermEvent::Bell => cx.notify(),
             _ => {}
         }
     }
 
-    pub fn add_session(&mut self, working_directory: Option<PathBuf>, cx: &mut Context<Self>) -> Result<UnboundedReceiver<AlacTermEvent>> {
-        let session_name = format!("Terminal {}", self.next_session_id + 1);
-        
-        // Set up event communication BEFORE creating session
-        let (events_tx, events_rx) = unbounded();
-        
-        // Create session with events_tx
-        let session = TerminalSession::new_with_sender(self.next_session_id, session_name, working_directory, events_tx, cx)?;
-
-        self.sessions.push(session);
-        self.active_session = self.sessions.len() - 1;
-        self.next_session_id += 1;
-        cx.notify();
-
-        Ok(events_rx)
-    }
-
-    pub fn close_session(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.sessions.len() <= 1 {
-            return; // Keep at least one session
-        }
-
-        self.sessions.remove(index);
-
-        if self.active_session >= self.sessions.len() {
-            self.active_session = self.sessions.len() - 1;
-        } else if index < self.active_session {
-            self.active_session -= 1;
-        }
-
-        cx.notify();
-    }
-
-    pub fn switch_session(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.sessions.len() {
-            self.active_session = index;
-            cx.notify();
-        }
+    /// End the program and its pseudo terminal.
+    pub fn shutdown(&self) {
+        // The event loop may already have ended with the program.
+        self.session.pty_tx.0.send(Msg::Shutdown).ok();
     }
 
     pub fn active_session(&self) -> Option<&TerminalSession> {
-        self.sessions.get(self.active_session)
+        Some(&self.session)
     }
 
     pub fn active_session_mut(&mut self) -> Option<&mut TerminalSession> {
-        self.sessions.get_mut(self.active_session)
+        Some(&mut self.session)
     }
-    
+
     /// Scroll terminal up (into history) - from Zed
     pub fn scroll_up(&mut self, lines: usize, cx: &mut Context<Self>) {
         if let Some(session) = self.active_session_mut() {
@@ -636,7 +523,7 @@ impl Terminal {
             cx.notify();
         }
     }
-    
+
     /// Scroll terminal down (towards bottom) - from Zed
     pub fn scroll_down(&mut self, lines: usize, cx: &mut Context<Self>) {
         if let Some(session) = self.active_session_mut() {
@@ -648,9 +535,14 @@ impl Terminal {
             cx.notify();
         }
     }
-    
+
     /// Mouse down event - from Zed
-    pub fn mouse_down(&mut self, event: &MouseDownEvent, origin: Point<Pixels>, cx: &mut Context<Self>) {
+    pub fn mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        origin: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(session) = self.active_session_mut() {
             let position = event.position - origin;
             let point = grid_point(
@@ -658,18 +550,28 @@ impl Terminal {
                 &session.last_content.terminal_bounds,
                 session.last_content.display_offset,
             );
-            
+
             // If terminal is in mouse mode, send mouse event to terminal
-            if session.last_content.mode.intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE) && !event.modifiers.shift {
+            if session
+                .last_content
+                .mode
+                .intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE)
+                && !event.modifiers.shift
+            {
                 let sgr_mode = session.last_content.mode.contains(TermMode::SGR_MOUSE);
                 session.mouse_event(point, event.button, true, sgr_mode);
             }
             cx.notify();
         }
     }
-    
+
     /// Mouse up event - from Zed
-    pub fn mouse_up(&mut self, event: &MouseUpEvent, origin: Point<Pixels>, cx: &mut Context<Self>) {
+    pub fn mouse_up(
+        &mut self,
+        event: &MouseUpEvent,
+        origin: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(session) = self.active_session_mut() {
             let position = event.position - origin;
             let point = grid_point(
@@ -677,16 +579,21 @@ impl Terminal {
                 &session.last_content.terminal_bounds,
                 session.last_content.display_offset,
             );
-            
+
             // If terminal is in mouse mode, send mouse event to terminal
-            if session.last_content.mode.intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE) && !event.modifiers.shift {
+            if session
+                .last_content
+                .mode
+                .intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE)
+                && !event.modifiers.shift
+            {
                 let sgr_mode = session.last_content.mode.contains(TermMode::SGR_MOUSE);
                 session.mouse_event(point, event.button, false, sgr_mode);
             }
             cx.notify();
         }
     }
-    
+
     /// Mouse move event - from Zed
     pub fn mouse_move(&mut self, event: &MouseMoveEvent, origin: Point<Pixels>) {
         if let Some(session) = self.active_session_mut() {
@@ -696,21 +603,36 @@ impl Terminal {
                 &session.last_content.terminal_bounds,
                 session.last_content.display_offset,
             );
-            
+
             // If terminal is in mouse mode, send mouse event to terminal
-            if session.last_content.mode.intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE) && !event.modifiers.shift {
+            if session
+                .last_content
+                .mode
+                .intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE)
+                && !event.modifiers.shift
+            {
                 let sgr_mode = session.last_content.mode.contains(TermMode::SGR_MOUSE);
                 // Mouse move in mouse mode
                 session.mouse_move_event(point, sgr_mode);
             }
         }
     }
-    
+
     /// Mouse scroll event - for programs like btop
-    pub fn mouse_scroll(&mut self, event: &ScrollWheelEvent, origin: Point<Pixels>, cx: &mut Context<Self>) {
+    pub fn mouse_scroll(
+        &mut self,
+        event: &ScrollWheelEvent,
+        origin: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(session) = self.active_session_mut() {
             // Check if terminal is in mouse mode - if so, send scroll to the application
-            if session.last_content.mode.intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE) && !event.modifiers.shift {
+            if session
+                .last_content
+                .mode
+                .intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE)
+                && !event.modifiers.shift
+            {
                 // Terminal application wants mouse events - send scroll to it
                 let position = event.position - origin;
                 let point = grid_point(
@@ -718,7 +640,7 @@ impl Terminal {
                     &session.last_content.terminal_bounds,
                     session.last_content.display_offset,
                 );
-                
+
                 let delta_y = event.delta.pixel_delta(px(20.0)).y;
                 if delta_y != px(0.0) {
                     session.mouse_scroll_event(point, delta_y > px(0.0));
@@ -727,8 +649,9 @@ impl Terminal {
             } else {
                 // Normal scroll - scroll the terminal display
                 let delta_y = event.delta.pixel_delta(px(20.0)).y;
-                let lines_to_scroll = (delta_y / session.last_content.terminal_bounds.line_height).abs() as usize;
-                
+                let lines_to_scroll =
+                    (delta_y / session.last_content.terminal_bounds.line_height).abs() as usize;
+
                 if lines_to_scroll > 0 {
                     if delta_y > px(0.0) {
                         // Scroll up (into history)
@@ -742,14 +665,9 @@ impl Terminal {
         }
     }
 
-    pub fn sessions(&self) -> &[TerminalSession] {
-        &self.sessions
-    }
-
     pub fn handle_input(&mut self, text: &str, _window: &mut Window, cx: &mut Context<Self>) {
         if let Some(session) = self.active_session_mut() {
-            // Regular text input - send as bytes
-            // session.send_input(text);
+            session.send_input(text);
             cx.notify();
         }
     }
@@ -762,16 +680,30 @@ impl Terminal {
     }
 
     /// Handle Shift+Tab key action (prevents focus navigation)
-    pub fn send_shift_tab(&mut self, _action: &SendShiftTab, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn send_shift_tab(
+        &mut self,
+        _action: &SendShiftTab,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Use the keystroke system to properly handle shift+tab
         let shift_tab_keystroke = gpui::Keystroke::parse("shift-tab").unwrap();
         self.try_keystroke(&shift_tab_keystroke, false, cx);
     }
 
-    pub fn try_keystroke(&mut self, keystroke: &Keystroke, alt_is_meta: bool, cx: &mut Context<Self>) -> bool {
+    pub fn try_keystroke(
+        &mut self,
+        keystroke: &Keystroke,
+        alt_is_meta: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if let Some(session) = self.active_session_mut() {
             // Convert keystroke to escape sequence (from Zed's to_esc_str)
-            let esc = super::mappings::keys::to_esc_str(keystroke, &session.last_content.mode, alt_is_meta);
+            let esc = super::mappings::keys::to_esc_str(
+                keystroke,
+                &session.last_content.mode,
+                alt_is_meta,
+            );
             if let Some(esc) = esc {
                 match esc {
                     std::borrow::Cow::Borrowed(string) => session.send_input(string),
@@ -804,144 +736,32 @@ impl Focusable for Terminal {
 
 impl EventEmitter<Event> for Terminal {}
 
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
 impl Render for Terminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use ui::{v_flex, h_flex, StyledExt, ActiveTheme, button::{Button, ButtonVariants}, IconName, Sizable};
         use super::terminal_element::TerminalElement;
+        use ui::ActiveTheme;
 
-        // Update terminal content before rendering
         self.update_events(window, cx);
-        
-        let active_session = self.active_session().map(|s| s.name.clone()).unwrap_or_default();
         let is_focused = self.focus_handle.is_focused(window);
 
-        v_flex()
+        div()
             .size_full()
+            .overflow_hidden()
             .bg(cx.theme().background)
-            .child(
-                // Header
-                h_flex()
-                    .w_full()
-                    .px_3()
-                    .py_2()
-                    .bg(cx.theme().secondary)
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(cx.theme().foreground)
-                                    .child(active_session)
-                            )
-                    )
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .child(
-                                Button::new("clear-terminal")
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(IconName::Trash)
-                                    .tooltip("Clear Terminal")
-                                    .on_click(cx.listener(|this, _, _window, cx| {
-                                        if let Some(session) = this.active_session_mut() {
-                                            session.clear();
-                                        }
-                                        cx.notify();
-                                    }))
-                            )
-                            .child(
-                                Button::new("new-terminal")
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(IconName::Plus)
-                                    .tooltip("New Terminal")
-                                    .on_click(cx.listener(|this, _, _window, cx| {
-                                        if let Err(e) = this.add_session(None, cx) {
-                                            eprintln!("Failed to create new terminal: {}", e);
-                                        }
-                                    }))
-                            )
-                    )
-            )
-            .child(
-                // Terminal sessions tabs
-                h_flex()
-                    .w_full()
-                    .px_2()
-                    .py_1()
-                    .bg(cx.theme().secondary)
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .gap_1()
-                    .children(
-                        self.sessions.iter().enumerate().map(|(index, session)| {
-                            let is_active = index == self.active_session;
-                            let has_multiple = self.sessions.len() > 1;
-
-                            let mut tab = h_flex()
-                                .px_3()
-                                .py_1()
-                                .rounded(px(4.0))
-                                .gap_2()
-                                .items_center()
-                                .cursor_pointer();
-                            
-                            if is_active {
-                                tab = tab.bg(cx.theme().primary)
-                                    .text_color(cx.theme().primary_foreground);
-                            } else {
-                                tab = tab.hover(|this| this.bg(cx.theme().accent));
-                            }
-                            
-                            tab = tab.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _window, cx| {
-                                this.switch_session(index, cx);
-                            }))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .child(session.name.clone())
-                            );
-                            
-                            if has_multiple {
-                                tab = tab.child(
-                                    div()
-                                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _window, cx| {
-                                            cx.stop_propagation();
-                                            this.close_session(index, cx);
-                                        }))
-                                        .child(
-                                            ui::Icon::new(IconName::Close)
-                                                .size_3()
-                                        )
-                                );
-                            }
-                            
-                            tab
-                        })
-                    )
-            )
-            .child(
-                // Terminal rendering
-                div()
-                    .flex_1()
-                    .w_full()
-                    .overflow_hidden()
-                    .on_action(cx.listener(Terminal::send_tab))  // Handle Tab action to prevent focus navigation
-                    .on_action(cx.listener(Terminal::send_shift_tab))  // Handle Shift+Tab action
-                    .child(TerminalElement::new(
-                        cx.entity().clone(),
-                        self.focus_handle.clone(),
-                        is_focused
-                    ))
-            )
+            // Tab goes to the program instead of moving focus.
+            .on_action(cx.listener(Terminal::send_tab))
+            .on_action(cx.listener(Terminal::send_shift_tab))
+            .child(TerminalElement::new(
+                cx.entity().clone(),
+                self.focus_handle.clone(),
+                is_focused,
+            ))
     }
 }
 
@@ -953,12 +773,10 @@ fn grid_point(
 ) -> AlacPoint {
     let col = (position.x / bounds.cell_width).floor() as usize;
     let line = (position.y / bounds.line_height).floor() as i32 - display_offset as i32;
-    
+
     // Calculate max columns from bounds
-    let max_col = ((bounds.bounds.size.width / bounds.cell_width).floor() as usize).saturating_sub(1);
-    
-    AlacPoint::new(
-        Line(line),
-        Column(col.min(max_col)),
-    )
+    let max_col =
+        ((bounds.bounds.size.width / bounds.cell_width).floor() as usize).saturating_sub(1);
+
+    AlacPoint::new(Line(line), Column(col.min(max_col)))
 }

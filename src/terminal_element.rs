@@ -1,11 +1,11 @@
 //! Complete terminal element with full interactivity
 //! Adapted from Zed's terminal_element.rs
 
-use super::terminal_core::{Terminal, TerminalBounds};
 use super::rendering::{layout_grid, BatchedTextRun, LayoutRect};
+use super::terminal_core::{Terminal, TerminalBounds};
+use alacritty_terminal::vte::ansi::CursorShape as AlacCursorShape;
 use gpui::*;
 use ui::ActiveTheme;
-use alacritty_terminal::vte::ansi::CursorShape as AlacCursorShape;
 
 // For cursor rendering - these types should exist in your editor crate
 // If not, we'll need to define them inline
@@ -54,7 +54,7 @@ impl CursorLayout {
 
     pub fn paint(&mut self, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let position = point(origin.x + self.origin.x, origin.y + self.origin.y);
-        
+
         match self.shape {
             CursorShape::Block => {
                 // Filled block cursor
@@ -65,7 +65,7 @@ impl CursorLayout {
                     },
                     self.color,
                 ));
-                
+
                 // Paint the text on top if available
                 if let Some(text) = &self.text {
                     let _ = text.paint(position, self.line_height, window, cx);
@@ -77,10 +77,10 @@ impl CursorLayout {
                     origin: position,
                     size: size(self.block_width, self.line_height),
                 };
-                
+
                 // Draw outline by painting 4 rectangles
                 let thickness = px(1.0);
-                
+
                 // Top
                 window.paint_quad(fill(
                     Bounds {
@@ -89,16 +89,19 @@ impl CursorLayout {
                     },
                     self.color,
                 ));
-                
+
                 // Bottom
                 window.paint_quad(fill(
                     Bounds {
-                        origin: point(bounds.origin.x, bounds.origin.y + bounds.size.height - thickness),
+                        origin: point(
+                            bounds.origin.x,
+                            bounds.origin.y + bounds.size.height - thickness,
+                        ),
                         size: size(bounds.size.width, thickness),
                     },
                     self.color,
                 ));
-                
+
                 // Left
                 window.paint_quad(fill(
                     Bounds {
@@ -107,11 +110,14 @@ impl CursorLayout {
                     },
                     self.color,
                 ));
-                
+
                 // Right
                 window.paint_quad(fill(
                     Bounds {
-                        origin: point(bounds.origin.x + bounds.size.width - thickness, bounds.origin.y),
+                        origin: point(
+                            bounds.origin.x + bounds.size.width - thickness,
+                            bounds.origin.y,
+                        ),
                         size: size(thickness, bounds.size.height),
                     },
                     self.color,
@@ -147,7 +153,12 @@ struct TerminalInputHandler {
 }
 
 impl InputHandler for TerminalInputHandler {
-    fn selected_text_range(&mut self, _ignore_disabled_input: bool, _window: &mut Window, _cx: &mut App) -> Option<UTF16Selection> {
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<UTF16Selection> {
         // Return empty selection
         Some(UTF16Selection {
             range: 0..0,
@@ -155,22 +166,45 @@ impl InputHandler for TerminalInputHandler {
         })
     }
 
-    fn marked_text_range(&mut self, _window: &mut Window, _cx: &mut App) -> Option<std::ops::Range<usize>> {
+    fn marked_text_range(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<std::ops::Range<usize>> {
         None
     }
 
-    fn text_for_range(&mut self, _range: std::ops::Range<usize>, _actual_range: &mut Option<std::ops::Range<usize>>, _window: &mut Window, _cx: &mut App) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        _range: std::ops::Range<usize>,
+        _actual_range: &mut Option<std::ops::Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<String> {
         None
     }
 
-    fn replace_text_in_range(&mut self, _replacement_range: Option<std::ops::Range<usize>>, text: &str, window: &mut Window, cx: &mut App) {
+    fn replace_text_in_range(
+        &mut self,
+        _replacement_range: Option<std::ops::Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         // This is the key method - send text to terminal!
         self.terminal.update(cx, |terminal, cx| {
             terminal.handle_input(text, window, cx);
         });
     }
 
-    fn replace_and_mark_text_in_range(&mut self, _range_utf16: Option<std::ops::Range<usize>>, _new_text: &str, _new_marked_range: Option<std::ops::Range<usize>>, _window: &mut Window, _cx: &mut App) {
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _range_utf16: Option<std::ops::Range<usize>>,
+        _new_text: &str,
+        _new_marked_range: Option<std::ops::Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
         // Not needed for basic terminal
     }
 
@@ -178,7 +212,12 @@ impl InputHandler for TerminalInputHandler {
         // Not needed for basic terminal
     }
 
-    fn bounds_for_range(&mut self, _range_utf16: std::ops::Range<usize>, _window: &mut Window, _cx: &mut App) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        _range_utf16: std::ops::Range<usize>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<Bounds<Pixels>> {
         None
     }
 
@@ -186,7 +225,12 @@ impl InputHandler for TerminalInputHandler {
         false
     }
 
-    fn character_index_for_point(&mut self, _point: Point<Pixels>, _window: &mut Window, _cx: &mut App) -> Option<usize> {
+    fn character_index_for_point(
+        &mut self,
+        _point: Point<Pixels>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<usize> {
         None
     }
 }
@@ -252,7 +296,7 @@ impl TerminalElement {
             interactivity: Interactivity::default(),
         }
         .track_focus(&focus)
-        .key_context(crate::terminal_core::TERMINAL_CONTEXT)  // Set Terminal key context for Tab handling
+        .key_context(crate::terminal_core::TERMINAL_CONTEXT) // Set Terminal key context for Tab handling
     }
 
     /// Computes the cursor position and expected block width (from Zed)
@@ -293,20 +337,20 @@ impl TerminalElement {
         self.interactivity.on_mouse_down(MouseButton::Left, {
             let focus = focus.clone();
             let terminal = terminal.clone();
-            let origin = origin.clone();
+            let origin = origin;
 
             move |e, window, cx| {
-                window.focus(&focus);
+                window.focus(&focus, cx);
                 terminal.update(cx, |terminal, cx| {
                     terminal.mouse_down(&e, origin, cx);
                 });
             }
         });
-        
+
         // Left mouse button up
         self.interactivity.on_mouse_up(MouseButton::Left, {
             let terminal = terminal.clone();
-            let origin = origin.clone();
+            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
@@ -318,7 +362,7 @@ impl TerminalElement {
         // Right mouse button (for mouse mode programs)
         self.interactivity.on_mouse_down(MouseButton::Right, {
             let terminal = terminal.clone();
-            let origin = origin.clone();
+            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
@@ -326,10 +370,10 @@ impl TerminalElement {
                 });
             }
         });
-        
+
         self.interactivity.on_mouse_up(MouseButton::Right, {
             let terminal = terminal.clone();
-            let origin = origin.clone();
+            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
@@ -337,11 +381,11 @@ impl TerminalElement {
                 });
             }
         });
-        
+
         // Middle mouse button
         self.interactivity.on_mouse_down(MouseButton::Middle, {
             let terminal = terminal.clone();
-            let origin = origin.clone();
+            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
@@ -349,10 +393,10 @@ impl TerminalElement {
                 });
             }
         });
-        
+
         self.interactivity.on_mouse_up(MouseButton::Middle, {
             let terminal = terminal.clone();
-            let origin = origin.clone();
+            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
@@ -365,7 +409,7 @@ impl TerminalElement {
         window.on_mouse_event({
             let hitbox = hitbox.clone();
             let terminal = terminal.clone();
-            let origin = origin.clone();
+            let origin = origin;
 
             move |e: &MouseMoveEvent, phase, _window, cx| {
                 if phase != DispatchPhase::Bubble {
@@ -384,8 +428,8 @@ impl TerminalElement {
         // Scroll wheel - from Zed (enhanced with mouse mode support)
         self.interactivity.on_scroll_wheel({
             let terminal = terminal.clone();
-            let origin = origin.clone();
-            
+            let origin = origin;
+
             move |event: &ScrollWheelEvent, _phase, cx| {
                 terminal.update(cx, |terminal, cx| {
                     terminal.mouse_scroll(event, origin, cx);
@@ -448,13 +492,13 @@ impl Element for TerminalElement {
             cx,
             |_, _, hitbox, window, cx| {
                 let hitbox = hitbox.unwrap();
-                
+
                 // Clone theme colors we need before any borrows
                 let (background_color, foreground_color) = {
                     let theme = cx.theme();
                     (theme.background, theme.foreground)
                 };
-                
+
                 // Create text style exactly like script editor (JetBrains Mono)
                 let text_style = TextStyle {
                     font_family: "JetBrains Mono".into(),
@@ -466,7 +510,7 @@ impl Element for TerminalElement {
                     line_height: px(20.0).into(),
                     background_color: Some(background_color),
                     white_space: WhiteSpace::Normal,
-                    color: foreground_color,
+                    color: foreground_color.into(),
                     ..Default::default()
                 };
 
@@ -483,14 +527,14 @@ impl Element for TerminalElement {
                 let font_id = cx.text_system().resolve_font(&font);
                 let rem_size = window.rem_size();
                 let font_pixels = text_style.font_size.to_pixels(rem_size);
-                
+
                 // Use lowercase 'm' for cell width (proper monospace calculation like Zed)
                 let cell_width = cx
                     .text_system()
                     .advance(font_id, font_pixels, 'm')
                     .unwrap()
                     .width;
-                    
+
                 // Line height - use font_pixels * 1.3 for better spacing
                 let line_height = font_pixels * 1.3;
 
@@ -533,7 +577,7 @@ impl Element for TerminalElement {
                         let cursor = &session.last_content.cursor;
                         let cursor_char = session.last_content.cursor_char;
                         let display_offset = session.last_content.display_offset;
-                        
+
                         if let AlacCursorShape::Hidden = cursor.shape {
                             None
                         } else {
@@ -547,7 +591,8 @@ impl Element for TerminalElement {
                                     &[TextRun {
                                         len,
                                         font: text_style.font(),
-                                        color: background_color,
+                                        color: background_color.into(),
+                                        letter_spacing: None,
                                         background_color: None,
                                         underline: Default::default(),
                                         strikethrough: None,
@@ -560,9 +605,15 @@ impl Element for TerminalElement {
                             Self::shape_cursor(cursor_point, &dimensions, &cursor_text).map(
                                 move |(cursor_position, block_width)| {
                                     let (shape, text) = match cursor.shape {
-                                        AlacCursorShape::Block if !focused => (CursorShape::Hollow, None),
-                                        AlacCursorShape::Block => (CursorShape::Block, Some(cursor_text)),
-                                        AlacCursorShape::Underline => (CursorShape::Underscore, None),
+                                        AlacCursorShape::Block if !focused => {
+                                            (CursorShape::Hollow, None)
+                                        }
+                                        AlacCursorShape::Block => {
+                                            (CursorShape::Block, Some(cursor_text))
+                                        }
+                                        AlacCursorShape::Underline => {
+                                            (CursorShape::Underscore, None)
+                                        }
                                         AlacCursorShape::Beam => (CursorShape::Bar, None),
                                         AlacCursorShape::HollowBlock => (CursorShape::Hollow, None),
                                         AlacCursorShape::Hidden => unreachable!(),
@@ -572,7 +623,7 @@ impl Element for TerminalElement {
                                         cursor_position,
                                         block_width,
                                         dimensions.line_height,
-                                        foreground_color,  // Use theme foreground as cursor color
+                                        foreground_color, // Use theme foreground as cursor color
                                         shape,
                                         text,
                                     )
@@ -609,7 +660,7 @@ impl Element for TerminalElement {
         cx: &mut App,
     ) {
         self.register_mouse_listeners(&layout.hitbox, window);
-        
+
         // Set cursor style like Zed does
         if self.focused {
             window.set_cursor_style(CursorStyle::IBeam, &layout.hitbox);
@@ -637,11 +688,15 @@ impl Element for TerminalElement {
                         if phase != DispatchPhase::Bubble {
                             return;
                         }
-                        
+
                         // Try to handle as keystroke (special keys)
-                        terminal.update(cx, |term, cx| {
-                            term.try_keystroke(&event.keystroke, false, cx);
+                        let sent = terminal.update(cx, |term, cx| {
+                            term.try_keystroke(&event.keystroke, false, cx)
                         });
+                        // Or the same key would arrive again as typed text.
+                        if sent {
+                            cx.stop_propagation();
+                        }
                     }
                 });
 
@@ -678,4 +733,3 @@ impl IntoElement for TerminalElement {
         self
     }
 }
-

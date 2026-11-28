@@ -1,171 +1,78 @@
-//! Terminal Plugin
-//! 
-//! Provides a terminal emulator as an editor
+//! Terminal plugin: a terminal in its own window, opened from the status bar.
+//! Commands and their output are blocks, typed in a text field and run by the
+//! plugin's own shell (`pulsar_shell`); full-screen programs run on a
+//! character grid.
 
-mod mappings;
-mod rendering;
-mod terminal_core;
-mod terminal_drawer;
-mod terminal_element;
+pub mod block_view;
+pub mod mappings;
+pub mod rendering;
+pub mod terminal_core;
+pub mod terminal_element;
+pub mod window;
 
-use plugin_editor_api::*;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::Mutex;
-use std::collections::HashMap;
 use gpui::*;
-use ui::dock::PanelView;
-use terminal_drawer::TerminalDrawer;
 
-/// Storage for editor instances owned by the plugin
-struct EditorStorage {
-    panel: Arc<dyn PanelView>,
-    wrapper: Box<TerminalEditorWrapper>,
+pub use block_view::BlockTerminal;
+pub use terminal_core::{Event as TerminalEvent, Terminal, TERMINAL_CONTEXT};
+pub use terminal_element::TerminalElement;
+pub use window::TerminalWindow;
+
+// This plugin's descriptor (`pulsar-plugin.toml`): linking the crate installs it.
+pulsar_plugins::installed!("pulsar-plugin.toml", build);
+
+/// Everything the plugin registers: its status bar button.
+pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
+    p.add(ui_shell::editor_tools::EditorToolRegistration {
+        origin: p.origin(),
+        id: "tool.terminal",
+        label: || "Terminal".to_string(),
+        icon: ui::IconName::SquareTerminal,
+        order: 50,
+        open: open_terminal_window,
+        is_open: None,
+        init: Some(init_ui),
+    });
 }
 
-/// The Terminal Plugin
-pub struct TerminalPlugin {
-    editors: Arc<Mutex<HashMap<usize, EditorStorage>>>,
-    next_editor_id: Arc<Mutex<usize>>,
-    // LEAK TEST: Large field to detect if TerminalPlugin instances are leaking (10MB)
-    leak_test: [u8; 10_000_000],
-}
-
-impl Default for TerminalPlugin {
-    fn default() -> Self {
-        Self {
-            editors: Arc::new(Mutex::new(HashMap::new())),
-            next_editor_id: Arc::new(Mutex::new(0)),
-            leak_test: [0u8; 10_000_000],
-        }
-    }
-}
-
-impl EditorPlugin for TerminalPlugin {
-    fn metadata(&self) -> PluginMetadata {
-        PluginMetadata {
-            id: PluginId::new("com.pulsar.terminal"),
-            name: "Terminal".into(),
-            version: "0.1.0".into(),
-            author: "Pulsar".into(),
-            description: "Integrated terminal emulator".into(),
-        }
-    }
-
-    fn statusbar_buttons(&self) -> Vec<StatusbarButtonDefinition> {
-        vec![
-            StatusbarButtonDefinition::new(
-                "terminal.open",
-                ui::IconName::SquareTerminal,
-                "Open Terminal",
-                StatusbarPosition::Left,
-                StatusbarAction::OpenEditor {
-                    editor_id: EditorId::new("terminal-editor"),
-                    file_path: None,
-                },
-            )
-            .with_priority(50),
-        ]
-    }
-
-    fn file_types(&self) -> Vec<FileTypeDefinition> {
-        vec![]
-    }
-
-    fn editors(&self) -> Vec<EditorMetadata> {
-        vec![EditorMetadata {
-            id: EditorId::new("terminal-editor"),
-            display_name: "Terminal".into(),
-            supported_file_types: vec![],
-        }]
-    }
-
-    fn create_editor(
-        &self,
-        editor_id: EditorId,
-        _file_path: PathBuf,
-        window: &mut Window,
-        cx: &mut App,
-        logger: &EditorLogger,
-    ) -> Result<(std::sync::Weak<dyn PanelView>, Box<dyn EditorInstance>), PluginError> {
-        logger.info("Creating terminal editor");
-        
-        if editor_id.as_str() == "terminal-editor" {
-            // Create terminal drawer
-            let panel = cx.new(|cx| TerminalDrawer::new(window, cx));
-
-            // Wrap the panel in Arc
-            let panel_arc: Arc<dyn PanelView> = Arc::new(panel.clone());
-
-            // Create the wrapper for EditorInstance
-            let wrapper = Box::new(TerminalEditorWrapper {
-                panel: panel.into(),
-            });
-
-            // Generate unique ID
-            let id = {
-                let mut next_id = self.next_editor_id.lock().unwrap();
-                let id = *next_id;
-                *next_id += 1;
-                id
-            };
-
-            // Store Arc and Box in plugin's HashMap
-            self.editors.lock().unwrap().insert(id, EditorStorage {
-                panel: panel_arc.clone(),
-                wrapper: wrapper.clone(),
-            });
-
-            tracing::info!("Created terminal editor instance {}", id);
-
-            Ok((Arc::downgrade(&panel_arc), wrapper))
-        } else {
-            Err(PluginError::EditorNotFound { editor_id })
-        }
-    }
-
-    fn on_load(&mut self) {
-        tracing::info!("Terminal Plugin loaded");
-    }
-
-    fn on_unload(&mut self) {
-        let mut editors = self.editors.lock().unwrap();
-        let count = editors.len();
-        editors.clear();
-        tracing::info!("Terminal Plugin unloaded (cleaned up {} editors)", count);
+/// The terminal window's options: the window draws its own titlebar.
+pub fn window_options() -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds {
+            origin: point(px(150.0), px(150.0)),
+            size: size(px(1000.0), px(700.0)),
+        })),
+        titlebar: Some(ui::TitleBar::title_bar_options()),
+        kind: WindowKind::Normal,
+        is_resizable: true,
+        window_decorations: Some(WindowDecorations::Client),
+        window_min_size: Some(size(px(600.0), px(400.0))),
+        ..Default::default()
     }
 }
 
-/// Wrapper to bridge Entity<TerminalDrawer> to EditorInstance trait
-#[derive(Clone)]
-pub struct TerminalEditorWrapper {
-    panel: Entity<TerminalDrawer>,
-}
-
-impl EditorInstance for TerminalEditorWrapper {
-    fn file_path(&self) -> &PathBuf {
-        // Terminal has no file
-        static EMPTY_PATH: PathBuf = PathBuf::new();
-        &EMPTY_PATH
-    }
-
-    fn save(&mut self, _window: &mut Window, _cx: &mut App) -> Result<(), PluginError> {
-        // Terminal doesn't save
-        Ok(())
-    }
-
-    fn reload(&mut self, _window: &mut Window, _cx: &mut App) -> Result<(), PluginError> {
-        // Terminal doesn't reload
-        Ok(())
-    }
-
-    fn is_dirty(&self) -> bool {
-        false
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
+fn open_terminal_window(_window: &mut Window, cx: &mut App) {
+    if let Err(error) = open(cx) {
+        plugin_editor_api::tracing::error!("Failed to open the terminal window: {error}");
     }
 }
 
-export_plugin!(TerminalPlugin);
+/// Open a terminal window with one tab.
+pub fn open(cx: &mut App) -> anyhow::Result<()> {
+    cx.open_window(window_options(), |window, cx| {
+        let terminal = cx.new(|cx| TerminalWindow::new(window, cx));
+        cx.new(|cx| ui::Root::new(terminal.into(), window, cx))
+    })?;
+    Ok(())
+}
+
+/// The terminal's one-time UI setup: its key bindings.
+pub fn init_ui(cx: &mut App) {
+    terminal_core::init(cx);
+    block_view::init(cx);
+    window::init(cx);
+}
+
+// The plugin as a library of its own, loaded by the editor from `plugins/editor`
+// (`cargo build -p <this package> --release --features dll`).
+#[cfg(feature = "dll")]
+plugin_editor_api::export_library_plugin!();

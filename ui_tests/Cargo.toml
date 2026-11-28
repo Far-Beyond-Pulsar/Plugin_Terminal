@@ -1,0 +1,18 @@
+[package]
+name = "editor_terminal_ui_tests"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+description = "Headless tests of the terminal window."
+
+# A crate of their own: they need WGPUI's `test-support`, which draws on every
+# change instead of once a frame. As a dev dependency of the plugin it would
+# also be on in the plugin's examples, which Cargo builds with them.
+[dev-dependencies]
+editor_terminal = { workspace = true }
+gpui-ce = { workspace = true, features = ["test-support"] }
+ui = { workspace = true }
+
+[lints]
+workspace = true

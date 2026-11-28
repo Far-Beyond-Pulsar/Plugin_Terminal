@@ -1,0 +1,20 @@
+[package]
+name = "pulsar_shell"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+description = "The terminal plugin's own shell: parser, pipelines, in-process commands and ANSI output. No UI."
+
+[dependencies]
+# Every thread is registered with the editor (the raw-thread ratchet).
+editor_task_queue = { workspace = true }
+regex = { workspace = true }
+# Local dates in `ls -l`.
+chrono = { workspace = true }
+which = "6"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

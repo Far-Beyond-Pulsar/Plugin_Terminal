@@ -62,15 +62,13 @@ impl BatchedTextRun {
             origin.y + self.start_point.line.0 as f32 * dimensions.line_height,
         );
 
-        let shaped = window
-            .text_system()
-            .shape_line(
-                self.text.clone().into(),
-                self.font_size.to_pixels(window.rem_size()),
-                std::slice::from_ref(&self.style),
-                Some(dimensions.cell_width),  // Use cell width like Zed for monospace alignment
-            );
-        
+        let shaped = window.text_system().shape_line(
+            self.text.clone().into(),
+            self.font_size.to_pixels(window.rem_size()),
+            std::slice::from_ref(&self.style),
+            Some(dimensions.cell_width), // Use cell width like Zed for monospace alignment
+        );
+
         let _ = shaped.paint(pos, dimensions.line_height, window, cx);
     }
 }
@@ -108,81 +106,57 @@ impl LayoutRect {
 }
 
 /// Convert ANSI color to GPUI Hsla
-fn convert_color(color: &AnsiColor, theme: &ui::Theme) -> Hsla {
+pub(crate) fn convert_color(color: &AnsiColor, theme: &ui::Theme) -> Hsla {
     match color {
         AnsiColor::Named(named) => named_color(*named, theme),
         AnsiColor::Spec(rgb) => {
             let r = rgb.r as f32 / 255.0;
             let g = rgb.g as f32 / 255.0;
             let b = rgb.b as f32 / 255.0;
-            // Simple RGB to grayscale for now
-            let gray = (r + g + b) / 3.0;
-            hsla(0.0, 0.0, gray, 1.0)
+            Rgba { r, g, b, a: 1.0 }.into()
         }
+        AnsiColor::Indexed(idx) if *idx < 16 => palette(usize::from(*idx), theme),
         AnsiColor::Indexed(idx) => indexed_color(*idx),
     }
 }
 
+/// The 16 named colours for dark and for light backgrounds: black, red,
+/// green, yellow, blue, magenta, cyan, white, then their bright forms.
+const DARK: [u32; 16] = [
+    0x5c6370, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xdcdfe4, 0x7f848e,
+    0xff7b86, 0xb5e890, 0xffd88a, 0x7cc3ff, 0xde8ff5, 0x6cd9e6, 0xffffff,
+];
+const LIGHT: [u32; 16] = [
+    0x000000, 0xc41a16, 0x1a7f37, 0x8a6100, 0x0550ae, 0x8250df, 0x0f7285, 0x57606a, 0x424a53,
+    0xa40e26, 0x116329, 0x6f4e00, 0x0969da, 0x6639ba, 0x0a5e6e, 0x24292f,
+];
+
+fn palette(index: usize, theme: &ui::Theme) -> Hsla {
+    let colors = if theme.mode.is_dark() { &DARK } else { &LIGHT };
+    gpui::rgb(colors[index]).into()
+}
+
 fn named_color(color: NamedColor, theme: &ui::Theme) -> Hsla {
-    
+    let index = color as usize;
     match color {
-        NamedColor::Black => hsla(0.0, 0.0, 0.0, 1.0),
-        NamedColor::Red => hsla(0.0, 1.0, 0.4, 1.0),
-        NamedColor::Green => hsla(120.0 / 360.0, 0.8, 0.4, 1.0),
-        NamedColor::Yellow => hsla(60.0 / 360.0, 1.0, 0.5, 1.0),
-        NamedColor::Blue => hsla(240.0 / 360.0, 1.0, 0.5, 1.0),
-        NamedColor::Magenta => hsla(300.0 / 360.0, 1.0, 0.5, 1.0),
-        NamedColor::Cyan => hsla(180.0 / 360.0, 1.0, 0.5, 1.0),
-        NamedColor::White => hsla(0.0, 0.0, 0.9, 1.0),
-        NamedColor::BrightBlack => hsla(0.0, 0.0, 0.4, 1.0),
-        NamedColor::BrightRed => hsla(0.0, 1.0, 0.6, 1.0),
-        NamedColor::BrightGreen => hsla(120.0 / 360.0, 0.8, 0.6, 1.0),
-        NamedColor::BrightYellow => hsla(60.0 / 360.0, 1.0, 0.7, 1.0),
-        NamedColor::BrightBlue => hsla(240.0 / 360.0, 1.0, 0.7, 1.0),
-        NamedColor::BrightMagenta => hsla(300.0 / 360.0, 1.0, 0.7, 1.0),
-        NamedColor::BrightCyan => hsla(180.0 / 360.0, 1.0, 0.7, 1.0),
-        NamedColor::BrightWhite => hsla(0.0, 0.0, 1.0, 1.0),
-        NamedColor::Foreground => hsla(0.0, 0.0, 0.9, 1.0),
-        NamedColor::Background => hsla(0.0, 0.0, 0.05, 1.0),
-        _ => hsla(0.0, 0.0, 0.9, 1.0),
+        NamedColor::Background => theme.background,
+        _ if index < 16 => palette(index, theme),
+        _ => theme.foreground,
     }
 }
 
+/// The 256-colour palette above the named colours: a 6x6x6 colour cube, then
+/// a grey ramp.
 fn indexed_color(idx: u8) -> Hsla {
-    if idx < 16 {
-        // Use basic colors
-        let colors = [
-            hsla(0.0, 0.0, 0.0, 1.0),      // Black
-            hsla(0.0, 1.0, 0.4, 1.0),      // Red
-            hsla(120.0 / 360.0, 0.8, 0.4, 1.0), // Green
-            hsla(60.0 / 360.0, 1.0, 0.5, 1.0),  // Yellow
-            hsla(240.0 / 360.0, 1.0, 0.5, 1.0), // Blue
-            hsla(300.0 / 360.0, 1.0, 0.5, 1.0), // Magenta
-            hsla(180.0 / 360.0, 1.0, 0.5, 1.0), // Cyan
-            hsla(0.0, 0.0, 0.9, 1.0),      // White
-            hsla(0.0, 0.0, 0.4, 1.0),      // Bright Black
-            hsla(0.0, 1.0, 0.6, 1.0),      // Bright Red
-            hsla(120.0 / 360.0, 0.8, 0.6, 1.0), // Bright Green
-            hsla(60.0 / 360.0, 1.0, 0.7, 1.0),  // Bright Yellow
-            hsla(240.0 / 360.0, 1.0, 0.7, 1.0), // Bright Blue
-            hsla(300.0 / 360.0, 1.0, 0.7, 1.0), // Bright Magenta
-            hsla(180.0 / 360.0, 1.0, 0.7, 1.0), // Bright Cyan
-            hsla(0.0, 0.0, 1.0, 1.0),      // Bright White
-        ];
-        colors[idx as usize]
-    } else if idx >= 232 {
-        // Grayscale
-        let gray = ((idx - 232) as f32) / 23.0;
-        hsla(0.0, 0.0, gray, 1.0)
+    let (r, g, b) = if idx >= 232 {
+        let gray = 8 + (idx - 232) * 10;
+        (gray, gray, gray)
     } else {
-        // 6x6x6 color cube - approximate to grayscale
-        let idx = idx - 16;
-        let r = ((idx / 36) as f32) / 5.0;
-        let g = (((idx % 36) / 6) as f32) / 5.0;
-        let b = ((idx % 6) as f32) / 5.0;
-        let gray = (r + g + b) / 3.0;
-        hsla(0.0, 0.0, gray, 1.0)
-    }
+        let level = |step: u8| if step == 0 { 0 } else { 55 + step * 40 };
+        let cube = idx.saturating_sub(16);
+        (level(cube / 36), level(cube / 6 % 6), level(cube % 6))
+    };
+    gpui::rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).into()
 }
 
 /// Cell style conversion from Alacritty to GPUI
@@ -195,7 +169,7 @@ fn cell_style(
 ) -> TextRun {
     let flags = cell.flags;
     let mut fg_color = convert_color(&fg, theme);
-    let bg_color = convert_color(&bg, theme);
+    let _bg_color = convert_color(&bg, theme);
 
     // Handle DIM flag
     if flags.contains(Flags::DIM) {
@@ -209,10 +183,12 @@ fn cell_style(
             wavy: flags.contains(Flags::UNDERCURL),
         });
 
-    let strikethrough = flags.contains(Flags::STRIKEOUT).then(|| StrikethroughStyle {
-        color: Some(fg_color),
-        thickness: px(1.0),
-    });
+    let strikethrough = flags
+        .contains(Flags::STRIKEOUT)
+        .then(|| StrikethroughStyle {
+            color: Some(fg_color),
+            thickness: px(1.0),
+        });
 
     let weight = if flags.contains(Flags::BOLD) {
         FontWeight::BOLD
@@ -228,7 +204,8 @@ fn cell_style(
 
     TextRun {
         len: cell.c.len_utf8(),
-        color: fg_color,
+        color: fg_color.into(),
+        letter_spacing: None,
         background_color: None,
         font: Font {
             family: font.family.clone(),
@@ -250,13 +227,13 @@ fn is_blank(cell: &Cell) -> bool {
 /// Layout terminal grid into batched text runs and background rects (Zed approach)
 pub fn layout_grid(
     grid_iter: impl Iterator<Item = crate::terminal_core::IndexedCell>,
-    display_offset: usize,
+    _display_offset: usize,
     text_style: &TextStyle,
     font: &Font,
     theme: &ui::Theme,
 ) -> (Vec<LayoutRect>, Vec<BatchedTextRun>) {
     use itertools::Itertools;
-    
+
     let font_size = text_style.font_size;
 
     let mut batched_runs = Vec::new();
@@ -271,10 +248,10 @@ pub fn layout_grid(
     // Alacritty's display_iter returns cells from scrollback, but we need to render
     // them at viewport positions 0, 1, 2, ... not at their original line numbers.
     let linegroups = grid_iter.chunk_by(|cell| cell.point.line);
-    
+
     for (viewport_line, (_, line)) in linegroups.into_iter().enumerate() {
         let viewport_line = viewport_line as i32;
-        
+
         // Flush batches when starting a new line
         if let Some(batch) = current_batch.take() {
             batched_runs.push(batch);
@@ -285,63 +262,78 @@ pub fn layout_grid(
 
         for indexed_cell in line {
             let cell = &indexed_cell.cell;
-        let mut fg = cell.fg;
-        let mut bg = cell.bg;
-        if cell.flags.contains(Flags::INVERSE) {
-            std::mem::swap(&mut fg, &mut bg);
-        }
+            let mut fg = cell.fg;
+            let mut bg = cell.bg;
+            if cell.flags.contains(Flags::INVERSE) {
+                std::mem::swap(&mut fg, &mut bg);
+            }
 
-        // Handle background color
-        if !matches!(bg, AnsiColor::Named(NamedColor::Background)) {
-            let color = convert_color(&bg, theme);
-            let col = indexed_cell.point.column.0;
+            // Handle background color
+            if !matches!(bg, AnsiColor::Named(NamedColor::Background)) {
+                let color = convert_color(&bg, theme);
+                let col = indexed_cell.point.column.0;
 
-            if let Some(ref mut rect) = current_rect {
-                if rect.color == color
-                    && rect.point.line.0 == viewport_line
-                    && (rect.point.column.0 as usize + rect.num_of_cells) == col as usize
-                {
-                    rect.num_of_cells += 1;
+                if let Some(ref mut rect) = current_rect {
+                    if rect.color == color
+                        && rect.point.line.0 == viewport_line
+                        && (rect.point.column.0 + rect.num_of_cells) == col
+                    {
+                        rect.num_of_cells += 1;
+                    } else {
+                        rects.push(current_rect.take().unwrap());
+                        current_rect = Some(LayoutRect::new(
+                            AlacPoint::new(
+                                alacritty_terminal::index::Line(viewport_line),
+                                alacritty_terminal::index::Column(col),
+                            ),
+                            1,
+                            color,
+                        ));
+                    }
                 } else {
-                    rects.push(current_rect.take().unwrap());
                     current_rect = Some(LayoutRect::new(
-                        AlacPoint::new(alacritty_terminal::index::Line(viewport_line), alacritty_terminal::index::Column(col)),
+                        AlacPoint::new(
+                            alacritty_terminal::index::Line(viewport_line),
+                            alacritty_terminal::index::Column(col),
+                        ),
                         1,
                         color,
                     ));
                 }
-            } else {
-                current_rect = Some(LayoutRect::new(
-                    AlacPoint::new(alacritty_terminal::index::Line(viewport_line), alacritty_terminal::index::Column(col)),
-                    1,
-                    color,
-                ));
             }
-        }
 
-        // Skip wide character spacers
-        if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-            continue;
-        }
+            // Skip wide character spacers
+            if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                continue;
+            }
 
-        // Layout current cell text
-        if !is_blank(cell) {
-            let cell_style_run = cell_style(cell, fg, bg, theme, font);
-            let cell_point = AlacPoint::new(
-                alacritty_terminal::index::Line(viewport_line),
-                indexed_cell.point.column
-            );
+            // Layout current cell text
+            if !is_blank(cell) {
+                let cell_style_run = cell_style(cell, fg, bg, theme, font);
+                let cell_point = AlacPoint::new(
+                    alacritty_terminal::index::Line(viewport_line),
+                    indexed_cell.point.column,
+                );
 
-            // Try to batch with existing run
-            if let Some(ref mut batch) = current_batch {
-                if batch.can_append(&cell_style_run)
-                    && batch.start_point.line.0 == cell_point.line.0
-                    && (batch.start_point.column.0 as usize + batch.cell_count) == cell_point.column.0 as usize
-                {
-                    batch.append_char(cell.c);
+                // Try to batch with existing run
+                if let Some(ref mut batch) = current_batch {
+                    if batch.can_append(&cell_style_run)
+                        && batch.start_point.line.0 == cell_point.line.0
+                        && (batch.start_point.column.0 + batch.cell_count) == cell_point.column.0
+                    {
+                        batch.append_char(cell.c);
+                    } else {
+                        // Flush current batch and start new one
+                        batched_runs.push(current_batch.take().unwrap());
+                        current_batch = Some(BatchedTextRun::new_from_char(
+                            cell_point,
+                            cell.c,
+                            cell_style_run,
+                            font_size,
+                        ));
+                    }
                 } else {
-                    // Flush current batch and start new one
-                    batched_runs.push(current_batch.take().unwrap());
+                    // Start new batch
                     current_batch = Some(BatchedTextRun::new_from_char(
                         cell_point,
                         cell.c,
@@ -349,17 +341,8 @@ pub fn layout_grid(
                         font_size,
                     ));
                 }
-            } else {
-                // Start new batch
-                current_batch = Some(BatchedTextRun::new_from_char(
-                    cell_point,
-                    cell.c,
-                    cell_style_run,
-                    font_size,
-                ));
             }
         }
-    }
     }
 
     // Flush any remaining batches

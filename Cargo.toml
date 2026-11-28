@@ -2,27 +2,41 @@
 name = "editor_terminal"
 version = "0.1.1"
 edition = "2021"
+license = "MPL-2.0"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-gpui = { git = "https://github.com/tristanpoland/zed", rev="2047043a00dc138e3d8127c8921c96927acea8f8", features = ["runtime_shaders", "macos-blade"] }
-plugin_editor_api = { git = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native", rev = "ce3078c9e56241e122f3b73ae52e114b7fdba53d" }
-ui = { git = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native", rev = "ce3078c9e56241e122f3b73ae52e114b7fdba53d" }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-tracing = "0.1.41"
+# The plugin's descriptor and the editor tool registration.
+pulsar_plugins = { workspace = true }
+ui_shell = { workspace = true }
+plugin_editor_api = { workspace = true, features = ["editor"] }
+
+# UI dependencies
+gpui-ce = { workspace = true }
+ui = { workspace = true }
+
+# The plugin's own shell, and the threads it runs on.
+pulsar_shell = { workspace = true }
+editor_task_queue = { workspace = true }
+engine_state = { workspace = true }
 
 # Terminal dependencies
-alacritty_terminal = { git = "https://github.com/zed-industries/alacritty.git", branch = "add-hush-login-flag" }
-portable-pty = "0.8"
+alacritty_terminal = { git = "https://github.com/zed-industries/alacritty.git", rev = "828457c9ff1f7ea0a0469337cc8a37ee3a1b0590" }
 which = "6"
-libc = "0.2"
-anyhow = "1.0"
-smallvec = "1"
-futures = "0.3"
-itertools = "0.13"
-uuid = { version = "1.0", features = ["v4"] }
-smol = "1"
-parking_lot = "0.12"
+
+anyhow = { workspace = true }
+futures = { workspace = true }
+itertools = { workspace = true }
+parking_lot = { workspace = true }
+smol = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true
+
+[features]
+# The plugin as a library of its own, loaded by the editor from plugins/editor:
+# cargo build -p editor_terminal --release --features dll
+dll = ["plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
