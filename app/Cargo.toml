@@ -1,0 +1,23 @@
+[package]
+name = "pulsar_terminal_app"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+description = "The terminal as an app of its own, without the editor."
+
+[[bin]]
+name = "PulsarTerminal"
+path = "src/main.rs"
+
+[dependencies]
+editor_terminal = { workspace = true }
+gpui-ce = { workspace = true }
+ui = { workspace = true }
+
+# Windows: the executable's icon and name, as the editor sets its own.
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
+
+[lints]
+workspace = true
