@@ -186,7 +186,7 @@ impl TerminalSession {
     ) -> Result<Self> {
         // Create Alacritty configuration
         let config = Config {
-            scrolling_history: 10000,
+            scrolling_history: crate::settings::current().scrollback_lines,
             ..Config::default()
         };
 

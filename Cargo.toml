@@ -21,6 +21,9 @@ ui = { workspace = true }
 pulsar_shell = { workspace = true }
 editor_task_queue = { workspace = true }
 engine_state = { workspace = true }
+# The terminal's editor settings.
+pulsar_settings = { workspace = true }
+pulsar-config = { workspace = true }
 
 # Terminal dependencies
 alacritty_terminal = { git = "https://github.com/zed-industries/alacritty.git", rev = "828457c9ff1f7ea0a0469337cc8a37ee3a1b0590" }

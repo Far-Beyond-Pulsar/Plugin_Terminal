@@ -24,12 +24,12 @@ use ui::input::{InputEvent, InputState, TextInput};
 use ui::scroll::{Scrollbar, ScrollbarState};
 use ui::{h_flex, v_flex, ActiveTheme as _, Disableable as _, IconName, Sizable as _};
 
+use crate::settings::{self, TerminalSettings};
 use crate::terminal_core::{Event as GridEvent, Program, Terminal};
 
 actions!(block_terminal, [EndInput, ClearBlocks]);
 
 const CONTEXT: &str = "BlockTerminal";
-const ROW_HEIGHT: f32 = 20.0;
 /// Fixed-width fonts, the first installed one wins: columns only line up in
 /// one.
 const FONTS: &[&str] = &[
@@ -45,12 +45,9 @@ const STRIPE: f32 = 2.0;
 const ROW_PADDING: f32 = 0.75;
 /// Characters shaped to measure one: enough that rounding does not add up.
 const SAMPLE: usize = 200;
-const TEXT_SIZE: f32 = 13.0;
 /// This close to the end, in pixels, is at the end. It covers rounding only:
 /// anything more would pull the user's own scrolling back.
 const AT_END: f32 = 1.0;
-const MAX_LINES: usize = 100_000;
-const MAX_BLOCKS: usize = 200;
 /// How often new output is drawn.
 const FRAME: Duration = Duration::from_millis(16);
 const MAX_SUGGESTIONS: usize = 12;
@@ -70,9 +67,9 @@ struct Printed {
 }
 
 impl Printed {
-    fn new() -> Arc<Self> {
+    fn new(lines: usize) -> Arc<Self> {
         Arc::new(Self {
-            buffer: Mutex::new(AnsiBuffer::new(MAX_LINES)),
+            buffer: Mutex::new(AnsiBuffer::new(lines)),
             changed: AtomicBool::new(false),
         })
     }
@@ -149,6 +146,10 @@ pub struct BlockTerminal {
     listed_rows: usize,
     /// The fixed-width font in use.
     font: SharedString,
+    /// The first installed of [`FONTS`]: the font while the settings name none.
+    installed_font: SharedString,
+    /// The person's settings, read again as the window draws.
+    settings: TerminalSettings,
     completion: Option<Completion>,
     /// The history entry shown, and what was typed before browsing.
     browsing: Option<(usize, String)>,
@@ -183,6 +184,8 @@ impl BlockTerminal {
             jump_to_end: false,
             listed_rows: 0,
             font: monospace_font(cx),
+            installed_font: monospace_font(cx),
+            settings: settings::current(),
             completion: None,
             browsing: None,
             _prompt_events: prompt_events,
@@ -242,10 +245,10 @@ impl BlockTerminal {
     }
 
     fn push_block(&mut self, command: &str) -> Arc<Printed> {
-        if self.blocks.len() == MAX_BLOCKS {
-            self.blocks.remove(0);
-        }
-        let printed = Printed::new();
+        let settings = &self.settings;
+        let excess = (self.blocks.len() + 1).saturating_sub(settings.kept_commands);
+        self.blocks.drain(..excess);
+        let printed = Printed::new(settings.output_lines);
         self.blocks.push(Block {
             id: self.next_block,
             command: command.to_string().into(),
@@ -271,7 +274,7 @@ impl BlockTerminal {
         }
         self.shell.history.push(line.clone());
         let printed = self.push_block(&line);
-        self.shell.columns = visible_columns(&self.font, window);
+        self.shell.columns = visible_columns(&self.font, self.settings.font_size, window);
         self.jump_to_end = true;
         match parse(&line) {
             Err(error) => {
@@ -633,7 +636,7 @@ impl BlockTerminal {
             .map(|row| match row_at(&starts, total, row) {
                 Row::Header(block) => self.render_header(block, cx),
                 Row::Output(block, line) => self.render_line(block, line, cx),
-                Row::Gap => div().h(px(ROW_HEIGHT)).into_any_element(),
+                Row::Gap => div().h(px(self.settings.row_height())).into_any_element(),
             })
             .collect()
     }
@@ -657,7 +660,7 @@ impl BlockTerminal {
     /// under a scrollbar, as in the SceneDB Inspector. Long lines wrap, so
     /// there is nothing to scroll sideways.
     fn render_list(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let columns = visible_columns(&self.font, window);
+        let columns = visible_columns(&self.font, self.settings.font_size, window);
         for block in &mut self.blocks {
             block.wrap.update(&block.printed.lock(), columns);
         }
@@ -677,7 +680,7 @@ impl BlockTerminal {
             .w_full()
             .overflow_hidden()
             .font_family(self.font.clone())
-            .text_size(px(TEXT_SIZE))
+            .text_size(px(self.settings.font_size))
             .child(list)
             .child(
                 div()
@@ -696,9 +699,9 @@ impl BlockTerminal {
     }
 
     /// A row of a block, with the status stripe down its left edge.
-    fn block_row(color: Hsla) -> Div {
+    fn block_row(color: Hsla, height: f32) -> Div {
         h_flex()
-            .h(px(ROW_HEIGHT))
+            .h(px(height))
             .w_full()
             .px_3()
             .gap_2()
@@ -720,7 +723,7 @@ impl BlockTerminal {
         let rerun = block.command.to_string();
         let printed = block.printed.clone();
         let id = block.id as usize;
-        Self::block_row(color)
+        Self::block_row(color, self.settings.row_height())
             .bg(cx.theme().secondary)
             .child(
                 div()
@@ -768,7 +771,9 @@ impl BlockTerminal {
         let color = Self::status_color(block, cx);
         let buffer = block.printed.lock();
         let content = block.wrap.row(&buffer, row).map(|line| styled(&line, cx));
-        Self::block_row(color).children(content).into_any_element()
+        Self::block_row(color, self.settings.row_height())
+            .children(content)
+            .into_any_element()
     }
 
     fn render_chips(&self, cx: &App) -> impl IntoElement {
@@ -882,6 +887,11 @@ impl Drop for BlockTerminal {
 
 impl Render for BlockTerminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.settings = settings::current();
+        self.font = match self.settings.font_family.as_str() {
+            "" => self.installed_font.clone(),
+            family => family.to_owned().into(),
+        };
         let root = v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -971,7 +981,7 @@ fn git_branch(directory: &Path) -> Option<SharedString> {
 
 /// The characters that fit across the window, measured on text shaped as the
 /// rows draw it.
-fn visible_columns(family: &SharedString, window: &Window) -> usize {
+fn visible_columns(family: &SharedString, size: f32, window: &Window) -> usize {
     let sample = TextRun {
         len: SAMPLE,
         font: font(family.clone()),
@@ -984,7 +994,7 @@ fn visible_columns(family: &SharedString, window: &Window) -> usize {
     let shaped =
         window
             .text_system()
-            .shape_line("m".repeat(SAMPLE).into(), px(TEXT_SIZE), &[sample], None);
+            .shape_line("m".repeat(SAMPLE).into(), px(size), &[sample], None);
     let cell = shaped.width / SAMPLE as f32;
     let margins = px(STRIPE) + window.rem_size() * (ROW_PADDING * 2.0);
     let cells = (window.viewport_size().width - margins) / cell;

@@ -499,24 +499,28 @@ impl Element for TerminalElement {
                     (theme.background, theme.foreground)
                 };
 
-                // Create text style exactly like script editor (JetBrains Mono)
+                // The person's terminal font; JetBrains Mono unless they name one.
+                let settings = crate::settings::current();
+                let family: SharedString = match settings.font_family.as_str() {
+                    "" => "JetBrains Mono".into(),
+                    family => family.to_owned().into(),
+                };
                 let text_style = TextStyle {
-                    font_family: "JetBrains Mono".into(),
+                    font_family: family.clone(),
                     font_features: FontFeatures::default(),
                     font_weight: FontWeight::NORMAL,
                     font_fallbacks: Some(FontFallbacks::from_fonts(vec!["monospace".to_string()])),
-                    font_size: px(13.0).into(),
+                    font_size: px(settings.font_size).into(),
                     font_style: FontStyle::Normal,
-                    line_height: px(20.0).into(),
+                    line_height: px(settings.row_height()).into(),
                     background_color: Some(background_color),
                     white_space: WhiteSpace::Normal,
                     color: foreground_color.into(),
                     ..Default::default()
                 };
 
-                // Use JetBrains Mono font like script editor - EXACT match
                 let font = Font {
-                    family: "JetBrains Mono".to_string().into(),
+                    family,
                     weight: FontWeight::NORMAL,
                     style: FontStyle::Normal,
                     features: FontFeatures::default(),

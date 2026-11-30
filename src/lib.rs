@@ -6,6 +6,7 @@
 pub mod block_view;
 pub mod mappings;
 pub mod rendering;
+pub mod settings;
 pub mod terminal_core;
 pub mod terminal_element;
 pub mod window;
@@ -20,8 +21,14 @@ pub use window::TerminalWindow;
 // This plugin's descriptor (`pulsar-plugin.toml`): linking the crate installs it.
 pulsar_plugins::installed!("pulsar-plugin.toml", build);
 
-/// Everything the plugin registers: its status bar button.
+/// Everything the plugin registers: its settings and its status bar button.
 pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
+    // The terminal's preferences, in the Editor Settings window.
+    p.add(pulsar_settings::plugin::PluginEditorSettings {
+        origin: p.origin(),
+        id: "",
+        schema: settings::schema,
+    });
     p.add(ui_shell::editor_tools::EditorToolRegistration {
         origin: p.origin(),
         id: "tool.terminal",
