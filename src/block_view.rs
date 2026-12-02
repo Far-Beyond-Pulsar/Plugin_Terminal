@@ -158,11 +158,10 @@ pub struct BlockTerminal {
 }
 
 impl BlockTerminal {
-    #[allow(clippy::disallowed_methods)] // the shell starts in a local directory
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let directory = engine_state::get_project_path()
             .map(PathBuf::from)
-            .filter(|path| path.is_dir())
+            .filter(|path| is_local_dir(path))
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."));
         let mut shell = Shell::new(directory);
@@ -955,23 +954,35 @@ fn short_path(shell: &Shell) -> String {
     }
 }
 
+/// Whether `path` is a folder on this machine's disk.
+fn is_local_dir(path: &Path) -> bool {
+    use engine_fs::FsProvider as _;
+    engine_fs::LocalFsProvider::new()
+        .metadata(path)
+        .is_ok_and(|meta| meta.is_dir)
+}
+
 /// The checked-out branch, read from the repository's `HEAD` file.
 // The shell's directory is on the local disk, outside the project's virtual
-// file system.
-#[allow(clippy::disallowed_methods)]
+// file system, so it is read through the local provider.
 fn git_branch(directory: &Path) -> Option<SharedString> {
+    use engine_fs::FsProvider as _;
+    let disk = engine_fs::LocalFsProvider::new();
+    let read = |path: &Path| -> Option<String> {
+        String::from_utf8(disk.read_file(path).ok()?).ok()
+    };
     let dot_git = directory
         .ancestors()
         .map(|ancestor| ancestor.join(".git"))
-        .find(|path| path.exists())?;
+        .find(|path| disk.exists(path).unwrap_or(false))?;
     // In a worktree or submodule `.git` is a file naming the real directory.
-    let git = match std::fs::read_to_string(&dot_git) {
-        Ok(pointer) => dot_git
+    let git = match read(&dot_git) {
+        Some(pointer) if !is_local_dir(&dot_git) => dot_git
             .parent()?
             .join(pointer.trim().strip_prefix("gitdir: ")?),
-        Err(_) => dot_git,
+        _ => dot_git,
     };
-    let head = std::fs::read_to_string(git.join("HEAD")).ok()?;
+    let head = read(&git.join("HEAD"))?;
     let head = head.trim();
     Some(match head.strip_prefix("ref: refs/heads/") {
         Some(branch) => branch.to_string().into(),
