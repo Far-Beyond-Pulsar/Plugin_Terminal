@@ -21,6 +21,7 @@ ui = { workspace = true }
 pulsar_shell = { workspace = true }
 editor_task_queue = { workspace = true }
 engine_state = { workspace = true }
+engine_fs = { workspace = true }
 # The terminal's editor settings.
 pulsar_settings = { workspace = true }
 pulsar-config = { workspace = true }
