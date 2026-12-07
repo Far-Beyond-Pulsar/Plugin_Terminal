@@ -33,3 +33,52 @@ cargo run --release -p pulsar_shell --example bench -- <dir made by bench.ps1>
 The UI tests have a crate of their own because WGPUI's `test-support` draws on
 every change instead of once a frame; as a dev dependency of the plugin it
 would also be on in the preview.
+
+## Engine commands: `pulsar <command>`
+
+A command line whose first word is exactly `pulsar` is an engine command, never a
+program (not even one called `pulsar` on the `PATH`). `pulsar show performance` runs
+the engine's `show_performance` command; `pulsar` or `pulsar help` lists every
+command with its subcommands, `pulsar help <command> [subcommand]` (or
+`--help` after a command) shows the arguments. `pulsarfoo`, `./pulsar` and
+`command pulsar` are not engine commands.
+
+- **Where the commands come from.** The engine's one registry of named commands with
+  arguments is the MCP tool catalogue (`pulsar_mcp`, `.agents/MCP.md`): the editor's
+  crates and every enabled plugin register tools there with
+  `McpToolRegistration` (a plugin from its root crate's `build`, `origin:
+  p.origin()`), and the terminal is another client of it
+  (`src/engine_commands.rs`). A tool named `show_performance` is the command `show`,
+  subcommand `performance`; the first `_` splits command from subcommand, hyphens
+  and underscores are the same, case is ignored. A new tool is a new command with no
+  change here.
+- **Arguments** follow the tool's schema: `--window-ms 100`, `--window-ms=100`,
+  `window_ms=100`, `--flag` / `--no-flag` for a boolean, bare words for the required
+  arguments in order, `--` to end options, JSON for a list or object. Quoting,
+  escaping and `$VAR` are the shell's. It works in pipelines and redirects
+  (`pulsar help | grep show`).
+- **Status** (`$?`): 0 done, 1 the command reported an error, 2 bad arguments or
+  an unknown subcommand, 127 no such command. Errors go to stderr.
+- **Tab** completes `pulsar`, then commands, subcommands and `--options`.
+- **`show performance`** prints, for every render runtime (level viewports, game
+  preview), the frame rate and frame time measured over `--window-ms` (default 500),
+  CPU time per frame, GPU time, GPU memory and the renderer's named frame stats
+  (draw calls, vertices, instances, pass stats). A value the renderer does not report
+  prints `n/a`.
+- **Real shells on the grid.** In a program on the character grid (`tty pwsh`,
+  `bash`), the terminal follows the plain typing at the prompt; when Enter ends a
+  line that starts with the word `pulsar` it cancels the shell's line (Ctrl+C), runs
+  the line here, draws the output and sends Enter so the shell shows its prompt.
+  A line edited with arrows, Tab or history cannot be followed and goes to the
+  shell as typed. The shell's own line editor is not told, so this is
+  best effort (see "Not verified"). Code: `shell/src/typed.rs`, `src/terminal_core.rs`.
+- **Code:** `shell/src/internal.rs` (words to a command, arguments, help,
+  completion; no engine knowledge: it talks to a `Host`), `shell/src/exec.rs`
+  (the dispatch), `shell/src/complete.rs`, `src/engine_commands.rs` (the host),
+  `crates/editor/ui_mcp/src/performance.rs` (`show_performance`). Tests:
+  `cargo test -p pulsar_shell`.
+- **Not verified.** The grid interception on Windows (ConPTY keeps its own copy of
+  the screen, so drawing over it may differ from a Unix pty) and a live
+  `show performance` against a running viewport were not run; the unit tests use a
+  fake host. The tool's own tests compile but their binary does not link in a debug
+  build (the editor's LNK1189 limit).

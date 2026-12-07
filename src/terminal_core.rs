@@ -12,6 +12,7 @@ use alacritty_terminal::{
 use anyhow::{Context as _, Result};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use gpui::*;
+use pulsar_shell::typed::{LineTracker, Typed};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -175,6 +176,8 @@ pub struct TerminalSession {
     _io_thread: Option<std::thread::JoinHandle<()>>,
     bounds: TerminalBounds,
     title: String,
+    /// Where the program was started: `pulsar ...` lines run here.
+    directory: PathBuf,
     pub last_content: TerminalContent, // Cache like Zed does
     events: VecDeque<AlacTermEvent>,   // Event queue
 }
@@ -200,6 +203,7 @@ impl TerminalSession {
         let term = Arc::new(FairMutex::new(term));
 
         let name = program.name.clone();
+        let directory = program.working_directory.clone();
         // Set up PTY options
         let pty_options = tty::Options {
             shell: Some(tty::Shell::new(program.path, program.args)),
@@ -231,6 +235,7 @@ impl TerminalSession {
             _io_thread: None,
             bounds: TerminalBounds::default(),
             title: name,
+            directory,
             last_content: Default::default(),
             events: VecDeque::with_capacity(10),
         })
@@ -306,6 +311,15 @@ impl TerminalSession {
     pub fn send_input(&mut self, input: &str) {
         let bytes = input.as_bytes().to_vec();
         self.pty_tx.0.send(Msg::Input(bytes.into())).ok();
+    }
+
+    /// Draw `bytes` on the screen as if the program had printed them. The
+    /// program is not told: it still thinks the cursor is where it left it.
+    pub fn print(&mut self, bytes: &[u8]) {
+        let mut parser = alacritty_terminal::vte::ansi::Processor::<
+            alacritty_terminal::vte::ansi::StdSyncHandler,
+        >::default();
+        parser.advance(&mut *self.term.lock(), bytes);
     }
 
     /// Get the terminal for rendering
@@ -434,6 +448,8 @@ impl TerminalSession {
 pub struct Terminal {
     focus_handle: FocusHandle,
     session: TerminalSession,
+    /// What is typed at the program's prompt, to catch `pulsar ...` lines.
+    typed: LineTracker,
 }
 
 impl Terminal {
@@ -476,7 +492,58 @@ impl Terminal {
         Self {
             focus_handle: cx.focus_handle(),
             session,
+            typed: LineTracker::default(),
         }
+    }
+
+    /// Keys or text on their way to the program. A line starting with the word
+    /// `pulsar` is an engine command, never the program's: when Enter ends one
+    /// the program's line is cancelled (Ctrl+C), the command runs in the
+    /// plugin's shell and its output is drawn on the screen, then Enter goes to
+    /// the program so it shows its prompt again. Returns whether the input was
+    /// taken.
+    fn intercept(&mut self, input: &str, cx: &mut Context<Self>) -> bool {
+        let full_screen = self
+            .session
+            .last_content
+            .mode
+            .contains(TermMode::ALT_SCREEN);
+        let Typed::Engine(line) = self.typed.feed(input, full_screen) else {
+            return false;
+        };
+        self.session.send_input("\x03");
+        let directory = self.session.directory.clone();
+        let (sender, done) = futures::channel::oneshot::channel();
+        let spec = editor_task_queue::ThreadSpec::new(
+            "terminal-pulsar",
+            editor_task_queue::ThreadRole::Io,
+        )
+        .owner("pulsar.terminal");
+        let spawned = editor_task_queue::spawn_thread(spec, move || {
+            let host = crate::engine_commands::host();
+            let (screen, _status) = pulsar_shell::typed::run_engine_line(&line, directory, host);
+            let _ = sender.send(screen);
+        });
+        if let Err(error) = spawned {
+            tracing::warn!("The terminal could not run an engine command: {error}");
+            return true;
+        }
+        cx.spawn(async move |terminal, cx| {
+            let screen = done.await.unwrap_or_default();
+            // The program prints its own ^C and prompt first.
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(150))
+                .await;
+            let _ = terminal.update(cx, |terminal, cx| {
+                // Start on a fresh line, over what the program drew.
+                terminal.session.print(b"\x1b[2K\r");
+                terminal.session.print(&screen);
+                terminal.session.send_input("\r");
+                cx.notify();
+            });
+        })
+        .detach();
+        true
     }
 
     /// Process a single terminal event.
@@ -666,6 +733,9 @@ impl Terminal {
     }
 
     pub fn handle_input(&mut self, text: &str, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.intercept(text, cx) {
+            return;
+        }
         if let Some(session) = self.active_session_mut() {
             session.send_input(text);
             cx.notify();
@@ -697,13 +767,19 @@ impl Terminal {
         alt_is_meta: bool,
         cx: &mut Context<Self>,
     ) -> bool {
+        let esc = super::mappings::keys::to_esc_str(
+            keystroke,
+            &self.session.last_content.mode,
+            alt_is_meta,
+        );
+        // Convert keystroke to escape sequence (from Zed's to_esc_str)
+        if let Some(esc) = &esc {
+            if self.intercept(esc, cx) {
+                cx.notify();
+                return true;
+            }
+        }
         if let Some(session) = self.active_session_mut() {
-            // Convert keystroke to escape sequence (from Zed's to_esc_str)
-            let esc = super::mappings::keys::to_esc_str(
-                keystroke,
-                &session.last_content.mode,
-                alt_is_meta,
-            );
             if let Some(esc) = esc {
                 match esc {
                     std::borrow::Cow::Borrowed(string) => session.send_input(string),

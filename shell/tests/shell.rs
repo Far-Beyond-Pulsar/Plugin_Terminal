@@ -131,3 +131,210 @@ fn cancel_stops_a_running_command() {
     assert_eq!(status, 130);
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
+
+// ---- `pulsar <command>`: the engine's commands ----------------------------
+
+mod pulsar {
+    use super::*;
+    use pulsar_shell::{Host, HostRef, Reply, Tool};
+
+    struct Engine {
+        calls: Mutex<Vec<(String, String)>>,
+    }
+
+    impl Host for Engine {
+        fn tools(&self) -> Vec<Tool> {
+            vec![
+                Tool {
+                    name: "show_performance".into(),
+                    title: "Show performance".into(),
+                    description: "Frame time".into(),
+                    schema: serde_json::json!({"type":"object","properties":{
+                        "window_ms":{"type":"integer"}}}),
+                },
+                Tool {
+                    name: "show_memory".into(),
+                    title: "Show memory".into(),
+                    description: "Memory".into(),
+                    schema: serde_json::json!({"type":"object","properties":{}}),
+                },
+                Tool {
+                    name: "echo_text".into(),
+                    title: "Echo".into(),
+                    description: "Echo text".into(),
+                    schema: serde_json::json!({"type":"object","properties":{
+                        "text":{"type":"string"}},"required":["text"]}),
+                },
+            ]
+        }
+
+        fn call(&self, name: &str, arguments: &str) -> Option<Reply> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((name.to_owned(), arguments.to_owned()));
+            let value: serde_json::Value = serde_json::from_str(arguments).unwrap();
+            Some(Reply {
+                text: match name {
+                    "echo_text" => format!("{}\n", value["text"].as_str().unwrap()),
+                    _ => format!("{name} done\n"),
+                },
+                is_error: false,
+            })
+        }
+    }
+
+    fn with_engine() -> (tempfile::TempDir, Shell, Arc<Engine>) {
+        let (dir, mut shell) = shell();
+        let engine = Arc::new(Engine {
+            calls: Mutex::new(Vec::new()),
+        });
+        shell.internal = Some(HostRef(engine.clone()));
+        (dir, shell, engine)
+    }
+
+    #[test]
+    fn runs_the_engine_command_with_its_words() {
+        let (_dir, mut shell, engine) = with_engine();
+        let (status, out, err) = run(&mut shell, "pulsar show performance");
+        assert_eq!(
+            (status, out.as_str(), err.as_str()),
+            (0, "show_performance done\n", "")
+        );
+        assert_eq!(engine.calls.lock().unwrap()[0].1, "{}");
+        let (status, out, _) = run(
+            &mut shell,
+            "pulsar show performance --window-ms 100; echo $?",
+        );
+        assert_eq!(status, 0);
+        assert_eq!(out, "show_performance done\n0\n");
+        assert_eq!(engine.calls.lock().unwrap()[1].1, r#"{"window_ms":100}"#);
+    }
+
+    #[test]
+    fn quoting_and_variables_follow_the_shell() {
+        let (_dir, mut shell, engine) = with_engine();
+        let (_, out, _) = run(&mut shell, r#"pulsar echo text "two  words" "#);
+        assert_eq!(out, "two  words\n");
+        let (_, out, _) = run(&mut shell, "pulsar echo text 'a $b'");
+        assert_eq!(out, "a $b\n");
+        let (_, out, _) = run(&mut shell, "x='from var'; pulsar echo text \"$x\"");
+        assert_eq!(out, "from var\n");
+        // The command word may itself be quoted.
+        let (status, out, _) = run(&mut shell, "'pulsar' show memory");
+        assert_eq!((status, out.as_str()), (0, "show_memory done\n"));
+        assert_eq!(engine.calls.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn status_is_set_and_the_error_goes_to_stderr() {
+        let (_dir, mut shell, engine) = with_engine();
+        let (status, out, err) = run(&mut shell, "pulsar nonsense");
+        assert_eq!(status, 127);
+        assert!(out.is_empty());
+        assert!(err.contains("unknown command `nonsense`"), "{err}");
+        let (status, _, err) = run(&mut shell, "pulsar show performance --window-ms x");
+        assert_eq!(status, 2);
+        assert!(err.contains("whole number"), "{err}");
+        let (status, _, _) = run(&mut shell, "pulsar show nothing");
+        assert_eq!(status, 2);
+        assert_eq!(run(&mut shell, "pulsar nonsense || echo $?").1, "127\n");
+        assert_eq!(
+            run(&mut shell, "pulsar show memory && echo ok").1,
+            "show_memory done\nok\n"
+        );
+        assert_eq!(
+            engine.calls.lock().unwrap().len(),
+            1,
+            "only the good line ran"
+        );
+    }
+
+    #[test]
+    fn bare_and_help_list_the_commands() {
+        let (_dir, mut shell, _) = with_engine();
+        for line in ["pulsar", "pulsar help"] {
+            let (status, out, _) = run(&mut shell, line);
+            assert_eq!(status, 0);
+            assert!(out.contains("show\n  memory"), "{out}");
+            assert!(out.contains("  performance"), "{out}");
+        }
+    }
+
+    #[test]
+    fn works_in_a_pipeline_and_a_redirect() {
+        let (_dir, mut shell, _) = with_engine();
+        assert_eq!(
+            run(&mut shell, "pulsar show performance | grep -c done").1,
+            "1\n"
+        );
+        run(&mut shell, "pulsar show memory > out.txt");
+        assert_eq!(run(&mut shell, "cat out.txt").1, "show_memory done\n");
+    }
+
+    #[test]
+    fn only_the_word_pulsar_is_an_engine_command() {
+        let (_dir, mut shell, engine) = with_engine();
+        for line in [
+            "pulsarfoo show memory",
+            "./pulsar show memory",
+            "command pulsar help",
+        ] {
+            let (status, out, err) = run(&mut shell, line);
+            assert_eq!(status, 127, "{line}: {err}");
+            assert!(out.is_empty(), "{line}");
+            assert!(
+                err.contains("not found") || err.contains("No such") || err.contains("cannot find"),
+                "{line}: {err}"
+            );
+        }
+        // Naming it in an argument is just text.
+        assert_eq!(
+            run(&mut shell, "echo pulsar show memory").1,
+            "pulsar show memory\n"
+        );
+        assert!(engine.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn without_a_host_the_word_is_still_not_a_program() {
+        let (_dir, mut shell) = shell();
+        let (status, _, err) = run(&mut shell, "pulsar show performance");
+        assert_eq!(status, 1);
+        assert!(err.contains("not available"), "{err}");
+    }
+
+    #[test]
+    fn tab_completes_commands_and_subcommands() {
+        use pulsar_shell::complete::complete;
+        let (_dir, shell, _) = with_engine();
+        let at = |line: &str| {
+            let completion = complete(&shell, line);
+            (completion.start, completion.candidates)
+        };
+        assert!(at("pul").1.contains(&"pulsar".to_string()));
+        assert_eq!(
+            at("pulsar "),
+            (7, vec!["echo".into(), "help".into(), "show".into()])
+        );
+        assert_eq!(at("pulsar sh"), (7, vec!["show".into()]));
+        assert_eq!(
+            at("pulsar show "),
+            (12, vec!["memory".into(), "performance".into()])
+        );
+        assert_eq!(at("pulsar show perf").1, ["performance"]);
+        assert_eq!(at("true; pulsar show m").1, ["memory"]);
+        assert_eq!(at("pulsar 'show' pe").1, ["performance"]);
+        assert_eq!(
+            at("pulsar show performance --").1,
+            ["--help", "--window-ms"]
+        );
+        // After `pulsar` it is never a path, with a host or without one.
+        std::fs::write(shell.cwd.join("show_me.txt"), "").unwrap();
+        assert!(at("pulsar show_").1.is_empty());
+        let (_dir, bare) = super::shell();
+        assert!(complete(&bare, "pulsar sh").candidates.is_empty());
+        // Another program's words still complete as paths.
+        assert_eq!(at("cat show_").1, ["show_me.txt"]);
+    }
+}

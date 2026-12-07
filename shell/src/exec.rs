@@ -195,6 +195,9 @@ pub struct Shell {
     /// Send errors down the same pipe as output, so a terminal shows both in
     /// the order they were written.
     pub merge_streams: bool,
+    /// Where `pulsar <command>` finds the engine's commands. Without one the
+    /// word is still never a program: it says no commands are available.
+    pub internal: Option<crate::internal::HostRef>,
     /// What `pushd` saved; the last is the next `popd`.
     pub(crate) stack: Vec<PathBuf>,
     /// The directory last used on each Windows drive.
@@ -220,6 +223,7 @@ impl Shell {
             exited: false,
             columns: 80,
             merge_streams: false,
+            internal: None,
             stack: Vec::new(),
             drives: BTreeMap::new(),
             previous_cwd: None,
@@ -470,6 +474,11 @@ impl Shell {
             self.vars.extend(assigns);
             return Ok(Stage::Done(0));
         }
+        // `pulsar ...` is an engine command, never a program (not even one
+        // called pulsar on the PATH).
+        if crate::internal::is_internal(command) {
+            return self.start_internal(args, endpoints, job);
+        }
         let args = habits(args);
 
         // `command ls` runs the program called `ls`, not ours.
@@ -550,6 +559,39 @@ impl Shell {
         Ok(Stage::Thread(spawn_thread(spec, move || {
             builtins::run(&mut copy, &args, &mut io)
         })?))
+    }
+
+    /// `pulsar <words>`: the engine's command, run like a built-in (here when
+    /// alone, on its own thread in a pipeline).
+    fn start_internal(
+        &mut self,
+        args: Vec<String>,
+        endpoints: Endpoints,
+        job: &Arc<Job>,
+    ) -> io::Result<Stage> {
+        let mut io = Io {
+            stdin: endpoints.stdin,
+            stdout: endpoints.stdout,
+            stderr: endpoints.stderr,
+            color: endpoints.color,
+            job: job.clone(),
+        };
+        let host = self.internal.clone();
+        let run = move |io: &mut Io| {
+            let outcome = crate::internal::execute(host.as_ref().map(|h| &*h.0), &args[1..]);
+            // The next stage may have stopped reading.
+            let _ = io.stdout.write_all(outcome.stdout.as_bytes());
+            let _ = io.stderr.write_all(outcome.stderr.as_bytes());
+            outcome.status
+        };
+        if endpoints.alone {
+            // It reads no input: nothing waits for what is typed.
+            io.stdin = None;
+            job.close_input();
+            return Ok(Stage::Done(run(&mut io)));
+        }
+        let spec = ThreadSpec::new("shell-pulsar", ThreadRole::Io).owner("pulsar.terminal");
+        Ok(Stage::Thread(spawn_thread(spec, move || run(&mut io))?))
     }
 
     fn open_target(&self, to: &Word, append: bool) -> io::Result<File> {

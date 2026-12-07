@@ -156,7 +156,8 @@ fn dispatch(shell: &mut Shell, name: &str, args: &[String], io: &mut Io) -> Outc
             writeln!(
                 io.stdout,
                 "`ls --help` and `cd --help` list their options. `command ls` runs the system's ls.\n\
-                 `tty <program>` runs one on the character grid."
+                 `tty <program>` runs one on the character grid.\n\
+                 `pulsar help` lists the engine's commands (`pulsar show performance`)."
             )?;
             Ok(0)
         }

@@ -9,6 +9,8 @@ description = "The terminal plugin's own shell: parser, pipelines, in-process co
 # Every thread is registered with the editor (the raw-thread ratchet).
 editor_task_queue = { workspace = true }
 regex = { workspace = true }
+# The arguments of an engine command (`pulsar ...`) are a JSON object.
+serde_json = { workspace = true }
 # Local dates in `ls -l`.
 chrono = { workspace = true }
 which = "6"

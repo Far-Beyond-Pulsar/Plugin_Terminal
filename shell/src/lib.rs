@@ -13,10 +13,13 @@ pub mod ansi;
 mod builtins;
 pub mod complete;
 mod exec;
+pub mod internal;
 mod ls;
 mod navigate;
 pub mod parse;
+pub mod typed;
 
 pub use builtins::BUILTINS;
 pub use exec::{Job, Output, Shell, Stream};
+pub use internal::{Host, HostRef, Reply, Tool};
 pub use parse::{parse, ParseError, Script};

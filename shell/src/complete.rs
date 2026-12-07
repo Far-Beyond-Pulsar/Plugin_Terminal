@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::builtins::BUILTINS;
 use crate::exec::Shell;
+use crate::internal;
 
 fn same(a: char, b: char) -> bool {
     if cfg!(windows) {
@@ -215,6 +216,38 @@ fn path_names(shell: &Shell, word: &str, candidates: &mut BTreeSet<String>) {
     }
 }
 
+/// The words typed after `pulsar` when the command being completed is one:
+/// `before` is the line up to the word being completed. Quotes around a word
+/// are dropped.
+fn pulsar_words(before: &str) -> Option<Vec<String>> {
+    let segment = before.rsplit(['|', ';', '&']).next().unwrap_or("");
+    let mut words: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut quote = None;
+    let mut started = false;
+    for c in segment.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => current.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                started = true;
+            }
+            (None, ' ' | '\t') => {
+                if started || !current.is_empty() {
+                    words.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            (None, c) => current.push(c),
+        }
+    }
+    if started || !current.is_empty() {
+        words.push(current);
+    }
+    (words.first().map(String::as_str) == Some(internal::COMMAND)).then(|| words.split_off(1))
+}
+
 /// Complete the last word of `line`: a command name in command position,
 /// otherwise a path.
 pub fn complete(shell: &Shell, line: &str) -> Completion {
@@ -225,9 +258,26 @@ pub fn complete(shell: &Shell, line: &str) -> Completion {
     let before = line[..start].trim_end();
     let command = before.is_empty() || before.ends_with(['|', ';', '&']);
     let mut candidates = BTreeSet::new();
+    // After `pulsar` the words are the engine's commands, not paths.
+    if !command {
+        if let Some(typed) = pulsar_words(before) {
+            let found = shell
+                .internal
+                .as_ref()
+                .map(|host| internal::complete_words(&*host.0, &typed, word))
+                .unwrap_or_default();
+            return Completion {
+                start,
+                candidates: found,
+            };
+        }
+    }
     if command && !word.contains(['/', '\\']) {
         if !word.is_empty() {
             command_names(shell, word, &mut candidates);
+            if starts_with(internal::COMMAND, word) {
+                candidates.insert(internal::COMMAND.to_owned());
+            }
         }
     } else {
         path_names(shell, word, &mut candidates);

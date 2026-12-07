@@ -4,6 +4,7 @@
 //! character grid.
 
 pub mod block_view;
+pub mod engine_commands;
 pub mod mappings;
 pub mod rendering;
 pub mod settings;

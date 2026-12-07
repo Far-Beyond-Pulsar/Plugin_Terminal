@@ -19,6 +19,8 @@ ui = { workspace = true }
 
 # The plugin's own shell, and the threads it runs on.
 pulsar_shell = { workspace = true }
+# The engine's commands (`pulsar show performance`): the MCP tool catalogue.
+pulsar_mcp = { workspace = true }
 editor_task_queue = { workspace = true }
 engine_state = { workspace = true }
 engine_fs = { workspace = true }
@@ -31,6 +33,7 @@ alacritty_terminal = { git = "https://github.com/zed-industries/alacritty.git", 
 which = "6"
 
 anyhow = { workspace = true }
+serde_json = { workspace = true }
 futures = { workspace = true }
 itertools = { workspace = true }
 parking_lot = { workspace = true }

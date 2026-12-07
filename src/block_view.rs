@@ -165,6 +165,8 @@ impl BlockTerminal {
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."));
         let mut shell = Shell::new(directory);
+        // `pulsar <command>` runs an engine command, never a program.
+        shell.internal = Some(crate::engine_commands::host());
         // One pipe, so output and errors appear in the order written.
         shell.merge_streams = true;
         let prompt =
