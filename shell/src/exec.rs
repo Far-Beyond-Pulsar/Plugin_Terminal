@@ -198,6 +198,9 @@ pub struct Shell {
     /// Where `pulsar <command>` finds the engine's commands. Without one the
     /// word is still never a program: it says no commands are available.
     pub internal: Option<crate::internal::HostRef>,
+    /// Colours the structured output of engine commands (JSON) for a reader;
+    /// without one the output is plain text.
+    pub highlighter: Option<crate::format::HighlighterRef>,
     /// What `pushd` saved; the last is the next `popd`.
     pub(crate) stack: Vec<PathBuf>,
     /// The directory last used on each Windows drive.
@@ -224,6 +227,7 @@ impl Shell {
             columns: 80,
             merge_streams: false,
             internal: None,
+            highlighter: None,
             stack: Vec::new(),
             drives: BTreeMap::new(),
             previous_cwd: None,
@@ -577,8 +581,15 @@ impl Shell {
             job: job.clone(),
         };
         let host = self.internal.clone();
+        let highlighter = self.highlighter.clone();
         let run = move |io: &mut Io| {
-            let outcome = crate::internal::execute(host.as_ref().map(|h| &*h.0), &args[1..]);
+            // Colour only for a reader: the last stage, not redirected.
+            let render = crate::format::Render {
+                color: io.color,
+                highlighter: highlighter.as_ref().map(|h| &*h.0),
+            };
+            let outcome =
+                crate::internal::execute_with(host.as_ref().map(|h| &*h.0), &args[1..], &render);
             // The next stage may have stopped reading.
             let _ = io.stdout.write_all(outcome.stdout.as_bytes());
             let _ = io.stderr.write_all(outcome.stderr.as_bytes());

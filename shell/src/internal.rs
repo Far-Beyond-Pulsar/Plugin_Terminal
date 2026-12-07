@@ -28,6 +28,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
+use crate::format::{present, Format, Render, Want};
 use crate::parse::{Command, Part};
 
 /// One command the host offers.
@@ -48,6 +49,8 @@ pub struct Tool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     pub text: String,
+    /// The same result as JSON, when the command has one (`--json` prints it).
+    pub structured: Option<String>,
     /// The command failed; `text` says why.
     pub is_error: bool,
 }
@@ -157,7 +160,8 @@ fn first_line(text: &str) -> &str {
 pub fn help_text(tools: &[Tool]) -> String {
     let mut text = String::from(
         "pulsar <command> [subcommand] [arguments]   run an engine command\n\
-         pulsar help <command> [subcommand]          list a command's subcommands or arguments\n\n",
+         pulsar help <command> [subcommand]          list a command's subcommands or arguments\n\
+         <command> --json | --format json|plain      show the result as JSON, or as plain text\n\n",
     );
     if tools.is_empty() {
         text.push_str("No commands are available.\n");
@@ -472,9 +476,55 @@ fn unknown_argument(tool: &Tool, name: &str) -> String {
     }
 }
 
-/// Run `pulsar <words>`: `words` are what follows `pulsar`, after the shell's
-/// quoting and expansion.
+/// Run `pulsar <words>` with no colour: `words` are what follows `pulsar`,
+/// after the shell's quoting and expansion.
 pub fn execute(host: Option<&dyn Host>, words: &[String]) -> Outcome {
+    execute_with(host, words, &Render::PLAIN)
+}
+
+/// The output flags every command takes: `--json`, `--format <name>`
+/// (`--format=<name>`). A command with an argument of that name keeps it.
+/// Returns the words without them and what was asked.
+fn output_flags(tool: &Tool, words: &[String]) -> Result<(Vec<String>, Want), String> {
+    let own = |name: &str| {
+        properties(tool)
+            .iter()
+            .any(|(key, _, _)| normal(key) == name)
+    };
+    let mut want = Want::Auto;
+    let mut rest = Vec::new();
+    let mut iter = words.iter();
+    while let Some(word) = iter.next() {
+        match word.as_str() {
+            "--" => {
+                rest.push(word.clone());
+                rest.extend(iter.by_ref().cloned());
+            }
+            "--json" if !own("json") => want = Want::Format(Format::Json),
+            "--format" if !own("format") => {
+                let name = iter.next().ok_or("`--format` needs a value")?;
+                want = format_named(name)?;
+            }
+            other if other.starts_with("--format=") && !own("format") => {
+                want = format_named(&other["--format=".len()..])?;
+            }
+            _ => rest.push(word.clone()),
+        }
+    }
+    Ok((rest, want))
+}
+
+fn format_named(name: &str) -> Result<Want, String> {
+    Format::from_name(name).map(Want::Format).ok_or_else(|| {
+        format!(
+            "unknown format `{name}`; choose {}",
+            Format::NAMES.join(", ")
+        )
+    })
+}
+
+/// Run `pulsar <words>`, showing structured output as `render` says.
+pub fn execute_with(host: Option<&dyn Host>, words: &[String], render: &Render) -> Outcome {
     let Some(host) = host else {
         return Outcome::fail(
             1,
@@ -504,28 +554,33 @@ pub fn execute(host: Option<&dyn Host>, words: &[String]) -> Outcome {
     {
         return Outcome::out(tool_help(tool));
     }
-    let json = match arguments(tool, rest) {
+    let bad = |message: String| {
+        Outcome::fail(
+            USAGE,
+            format!("pulsar: {message}\nusage: {}\n", usage(tool)),
+        )
+    };
+    let (rest, want) = match output_flags(tool, rest) {
+        Ok(found) => found,
+        Err(message) => return bad(message),
+    };
+    let json = match arguments(tool, &rest) {
         Ok(json) => json,
-        Err(message) => {
-            return Outcome::fail(
-                USAGE,
-                format!("pulsar: {message}\nusage: {}\n", usage(tool)),
-            );
-        }
+        Err(message) => return bad(message),
     };
     match host.call(&tool.name, &json) {
         None => unknown(first),
-        Some(reply) => {
+        Some(reply) if reply.is_error => {
             let mut text = reply.text;
             if !text.ends_with('\n') {
                 text.push('\n');
             }
-            if reply.is_error {
-                Outcome::fail(1, text)
-            } else {
-                Outcome::out(text)
-            }
+            Outcome::fail(1, text)
         }
+        Some(reply) => match present(&reply.text, reply.structured.as_deref(), want, render) {
+            Ok(text) => Outcome::out(text),
+            Err(message) => Outcome::fail(1, format!("pulsar: {message}\n")),
+        },
     }
 }
 
@@ -664,10 +719,12 @@ mod tests {
                 "fail_always" => Some(Reply {
                     text: "it failed".into(),
                     is_error: true,
+                    structured: None,
                 }),
                 _ => Some(Reply {
                     text: format!("ran {name} {arguments}"),
                     is_error: false,
+                    structured: None,
                 }),
             }
         }

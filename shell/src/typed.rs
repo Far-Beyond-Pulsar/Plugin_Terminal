@@ -216,8 +216,41 @@ mod tests {
             Some(Reply {
                 text: "fps 60\nframe 16 ms\n".into(),
                 is_error: false,
+                structured: None,
             })
         }
+    }
+
+    #[test]
+    fn the_grid_gets_plain_pretty_json_without_escapes() {
+        struct Data;
+        impl Host for Data {
+            fn tools(&self) -> Vec<Tool> {
+                vec![Tool {
+                    name: "show_data".into(),
+                    title: String::new(),
+                    description: String::new(),
+                    schema: serde_json::json!({"type":"object","properties":{}}),
+                }]
+            }
+            fn call(&self, _: &str, _: &str) -> Option<Reply> {
+                Some(Reply {
+                    text: r#"{"a":1}"#.into(),
+                    structured: None,
+                    is_error: false,
+                })
+            }
+        }
+        let (screen, status) = run_engine_line(
+            "pulsar show data",
+            std::env::temp_dir(),
+            HostRef(Arc::new(Data)),
+        );
+        assert_eq!(status, 0);
+        assert_eq!(
+            String::from_utf8(screen).unwrap(),
+            "{\r\n  \"a\": 1\r\n}\r\n"
+        );
     }
 
     #[test]

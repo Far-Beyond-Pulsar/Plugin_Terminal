@@ -561,6 +561,20 @@ mod tests {
     }
 
     #[test]
+    fn highlighted_json_shows_in_colour_and_copies_as_plain_text() {
+        use crate::format::{colorize, Span};
+        let pretty = "{\n  \"fps\": 60\n}\n";
+        let start = pretty.find("60").unwrap();
+        let colored = colorize(pretty, &[Span::new(start..start + 2, (1, 2, 3))]);
+        let mut buffer = AnsiBuffer::new(100);
+        buffer.write(colored.replace('\n', "\r\n").as_bytes());
+        // What the copy button takes: no escape codes, the same text.
+        assert_eq!(buffer.text().trim_end(), pretty.trim_end());
+        let line = buffer.line(1).unwrap();
+        assert!(line.runs.iter().any(|(_, s)| s.fg == Color::Rgb(1, 2, 3)));
+    }
+
+    #[test]
     fn carriage_return_overwrites_and_keeps_the_rest() {
         assert_eq!(shown(&["10%\r50%\r99%"]), "99%");
         assert_eq!(shown(&["abcdef\rXY"]), "XYcdef");

@@ -5,6 +5,7 @@
 
 pub mod block_view;
 pub mod engine_commands;
+pub mod engine_highlight;
 pub mod mappings;
 pub mod rendering;
 pub mod settings;

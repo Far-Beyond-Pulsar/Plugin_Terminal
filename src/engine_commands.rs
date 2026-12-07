@@ -45,6 +45,7 @@ impl Host for EngineCommands {
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
+            structured: result.structured.clone(),
             is_error: result.is_error,
         })
     }

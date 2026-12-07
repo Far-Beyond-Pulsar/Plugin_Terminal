@@ -82,3 +82,29 @@ command with its subcommands, `pulsar help <command> [subcommand]` (or
   `show performance` against a running viewport were not run; the unit tests use a
   fake host. The tool's own tests compile but their binary does not link in a debug
   build (the editor's LNK1189 limit).
+
+## Structured output: JSON, highlighted
+
+A command's result is text. When that text is JSON (an object or a list), or you
+ask for it, the terminal shows it indented and coloured with the code editor's
+own syntax highlighter and the theme in use (`ui::highlighter::highlight_text`,
+the same grammar and syntax colours as the code editor; no highlighter of its
+own). `shell/src/format.rs` holds the formats; `src/engine_highlight.rs` is the
+theme bridge.
+
+- `pulsar <command>`: text that is a JSON object or list is detected and shown
+  highlighted; anything else (including a bare number or word) is plain.
+- `pulsar <command> --json`: show the command's JSON form (an MCP tool's
+  structured content, else its text when that is JSON); an error (status 1) when
+  there is none. `--format json|plain` is the same by name; `--format plain` shows
+  the text exactly as the command printed it. A command with an argument called
+  `json` or `format` keeps it. More formats (TOML, YAML) are one `Format` variant
+  each: name, highlighter language, detection and pretty printer.
+- **Colour is only for a reader.** The last stage of a pipeline whose output is
+  not redirected is coloured. `pulsar show performance --json | grep fps`,
+  `... > file`, a command that captures the output, a line run for a real shell on
+  the character grid, and a shell with no UI all get plain text with no escape
+  codes (JSON is still indented, so `grep` sees lines).
+- The block's copy button copies plain text: colours are style runs next to the
+  text, never characters in it.
+- Try it: `pulsar show performance --json`, or `pulsar tasks list --limit 3`.

@@ -180,6 +180,7 @@ mod pulsar {
                     _ => format!("{name} done\n"),
                 },
                 is_error: false,
+                structured: None,
             })
         }
     }
@@ -336,5 +337,123 @@ mod pulsar {
         assert!(complete(&bare, "pulsar sh").candidates.is_empty());
         // Another program's words still complete as paths.
         assert_eq!(at("cat show_").1, ["show_me.txt"]);
+    }
+}
+
+// ---- structured output ------------------------------------------------------
+
+mod structured {
+    use super::*;
+    use pulsar_shell::{Format, Highlighter, HighlighterRef, Host, HostRef, Reply, Span, Tool};
+
+    struct Json;
+
+    impl Host for Json {
+        fn tools(&self) -> Vec<Tool> {
+            vec![
+                Tool {
+                    name: "show_data".into(),
+                    title: "Data".into(),
+                    description: "JSON".into(),
+                    schema: serde_json::json!({"type":"object","properties":{}}),
+                },
+                Tool {
+                    name: "show_text".into(),
+                    title: "Text".into(),
+                    description: "Text with a JSON form".into(),
+                    schema: serde_json::json!({"type":"object","properties":{}}),
+                },
+            ]
+        }
+
+        fn call(&self, name: &str, _: &str) -> Option<Reply> {
+            Some(match name {
+                "show_data" => Reply {
+                    text: r#"{"fps":60,"stats":{"draw_calls":12}}"#.into(),
+                    structured: None,
+                    is_error: false,
+                },
+                _ => Reply {
+                    text: "fps 60\n".into(),
+                    structured: Some(r#"{"fps":60}"#.into()),
+                    is_error: false,
+                },
+            })
+        }
+    }
+
+    /// Colours every digit red.
+    struct Digits;
+
+    impl Highlighter for Digits {
+        fn spans(&self, _: Format, text: &str) -> Vec<Span> {
+            text.char_indices()
+                .filter(|(_, c)| c.is_ascii_digit())
+                .map(|(at, _)| Span::new(at..at + 1, (255, 0, 0)))
+                .collect()
+        }
+    }
+
+    fn colored() -> (tempfile::TempDir, Shell) {
+        let (dir, mut shell) = shell();
+        shell.internal = Some(HostRef(Arc::new(Json)));
+        shell.highlighter = Some(HighlighterRef(Arc::new(Digits)));
+        (dir, shell)
+    }
+
+    const RED: &str = "\x1b[38;2;255;0;0m";
+
+    #[test]
+    fn json_is_pretty_printed_and_highlighted_for_a_reader() {
+        let (_dir, mut shell) = colored();
+        let (status, out, _) = run(&mut shell, "pulsar show data");
+        assert_eq!(status, 0);
+        assert!(out.contains("{\n  \"fps\": "), "{out:?}");
+        assert!(
+            out.contains(&format!("{RED}6\x1b[39m{RED}0\x1b[39m")),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn pipes_and_redirects_get_plain_text() {
+        let (_dir, mut shell) = colored();
+        let plain = "{\n  \"fps\": 60,\n  \"stats\": {\n    \"draw_calls\": 12\n  }\n}\n";
+        assert_eq!(run(&mut shell, "pulsar show data | cat").1, plain);
+        assert_eq!(run(&mut shell, "pulsar show data | grep -c fps").1, "1\n");
+        run(&mut shell, "pulsar show data > out.json");
+        assert_eq!(run(&mut shell, "cat out.json").1, plain);
+        assert!(!run(&mut shell, "pulsar show data | cat").1.contains('\x1b'));
+    }
+
+    #[test]
+    fn without_a_highlighter_it_is_plain() {
+        let (_dir, mut shell) = {
+            let (dir, mut shell) = super::shell();
+            shell.internal = Some(HostRef(Arc::new(Json)));
+            (dir, shell)
+        };
+        let out = run(&mut shell, "pulsar show data").1;
+        assert!(!out.contains('\x1b') && out.starts_with("{\n"), "{out:?}");
+    }
+
+    #[test]
+    fn flags_choose_the_format() {
+        let (_dir, mut shell) = colored();
+        // Text stays text; --json prints the command's JSON form.
+        assert_eq!(run(&mut shell, "pulsar show text").1, "fps 60\n");
+        let json = run(&mut shell, "pulsar show text --json | cat").1;
+        assert_eq!(json, "{\n  \"fps\": 60\n}\n");
+        assert_eq!(
+            run(&mut shell, "pulsar show text --format=json | cat").1,
+            json
+        );
+        // `plain` keeps JSON text as the command printed it.
+        let (_, out, _) = run(&mut shell, "pulsar show data --format plain");
+        assert_eq!(out, "{\"fps\":60,\"stats\":{\"draw_calls\":12}}\n");
+        // Unknown format and a command with no JSON form: status 2 and 1.
+        let (status, _, err) = run(&mut shell, "pulsar show data --format yaml");
+        assert_eq!(status, 2);
+        assert!(err.contains("unknown format `yaml`"), "{err}");
     }
 }
