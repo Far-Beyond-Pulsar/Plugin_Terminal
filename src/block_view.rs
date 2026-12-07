@@ -306,10 +306,11 @@ impl BlockTerminal {
     ) {
         let job = Job::new();
         let (sender, done) = oneshot::channel();
-        // JSON from an engine command is coloured with the editor's syntax
-        // theme as it is now (a pipe or a redirect still gets plain text).
+        // Engine command output is coloured with the editor's syntax theme and the
+        // app's palette as they are now (a pipe or a redirect still gets plain text).
         self.shell.highlighter = Some(crate::engine_highlight::highlighter(
             cx.theme().highlight_theme.clone(),
+            cx,
         ));
         let mut shell = self.shell.clone();
         let worker_job = job.clone();

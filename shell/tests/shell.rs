@@ -257,7 +257,7 @@ mod pulsar {
         for line in ["pulsar", "pulsar help"] {
             let (status, out, _) = run(&mut shell, line);
             assert_eq!(status, 0);
-            assert!(out.contains("show\n  memory"), "{out}");
+            assert!(out.contains("\n  show\n    memory"), "{out}");
             assert!(out.contains("  performance"), "{out}");
         }
     }
@@ -344,116 +344,393 @@ mod pulsar {
 
 mod structured {
     use super::*;
+    use pulsar_shell::table::Role;
     use pulsar_shell::{Format, Highlighter, HighlighterRef, Host, HostRef, Reply, Span, Tool};
 
-    struct Json;
+    /// The plain text of `pulsar show performance` as the engine's tool returns it.
+    pub const PERFORMANCE: &str = r#"{
+      "window_ms": 500,
+      "runtimes": [
+        {"id": 1, "label": "Level viewport", "state": "Running", "frames": 5120,
+         "fps": 59.87, "frame_ms": 16.7, "cpu_ms": 2.41, "gpu_ms": 9.12, "gpu_memory_mb": 1843.5},
+        {"id": 2, "label": "Game preview", "state": "Paused", "frames": 88,
+         "fps": 0, "frame_ms": null, "cpu_ms": null, "gpu_ms": null, "gpu_memory_mb": null}
+      ],
+      "stats": [
+        {"runtime": "Level viewport", "stat": "draw_calls", "value": 1204},
+        {"runtime": "Level viewport", "stat": "vertices", "value": 8123456},
+        {"runtime": "Level viewport", "stat": "instances", "value": 330}
+      ],
+      "warnings": []
+    }"#;
 
-    impl Host for Json {
+    struct Engine;
+
+    impl Host for Engine {
         fn tools(&self) -> Vec<Tool> {
+            let tool = |name: &str, schema: serde_json::Value| Tool {
+                name: name.into(),
+                title: name.into(),
+                description: name.into(),
+                schema,
+            };
             vec![
-                Tool {
-                    name: "show_data".into(),
-                    title: "Data".into(),
-                    description: "JSON".into(),
-                    schema: serde_json::json!({"type":"object","properties":{}}),
-                },
-                Tool {
-                    name: "show_text".into(),
-                    title: "Text".into(),
-                    description: "Text with a JSON form".into(),
-                    schema: serde_json::json!({"type":"object","properties":{}}),
-                },
+                tool(
+                    "show_performance",
+                    serde_json::json!({"type":"object","properties":{}}),
+                ),
+                tool(
+                    "show_text",
+                    serde_json::json!({"type":"object","properties":{}}),
+                ),
+                tool(
+                    "show_wide",
+                    serde_json::json!({"type":"object","properties":{}}),
+                ),
+                tool(
+                    "show_flag",
+                    serde_json::json!({"type":"object","properties":{"wide":{"type":"boolean"}}}),
+                ),
             ]
         }
 
-        fn call(&self, name: &str, _: &str) -> Option<Reply> {
+        fn call(&self, name: &str, arguments: &str) -> Option<Reply> {
             Some(match name {
-                "show_data" => Reply {
-                    text: r#"{"fps":60,"stats":{"draw_calls":12}}"#.into(),
+                "show_performance" => Reply {
+                    text: "Rates are measured over 500 ms".into(),
+                    structured: Some(PERFORMANCE.into()),
+                    is_error: false,
+                },
+                "show_wide" => Reply {
+                    text: format!(r#"[{{"v":"{}"}}]"#, "x".repeat(60)),
+                    structured: None,
+                    is_error: false,
+                },
+                "show_flag" => Reply {
+                    text: arguments.into(),
                     structured: None,
                     is_error: false,
                 },
                 _ => Reply {
                     text: "fps 60\n".into(),
-                    structured: Some(r#"{"fps":60}"#.into()),
+                    structured: None,
                     is_error: false,
                 },
             })
         }
     }
 
-    /// Colours every digit red.
-    struct Digits;
+    /// Colours digits red in JSON, numbers blue and headings white in tables.
+    struct Theme;
 
-    impl Highlighter for Digits {
+    impl Highlighter for Theme {
         fn spans(&self, _: Format, text: &str) -> Vec<Span> {
             text.char_indices()
                 .filter(|(_, c)| c.is_ascii_digit())
                 .map(|(at, _)| Span::new(at..at + 1, (255, 0, 0)))
                 .collect()
         }
+
+        fn role_color(&self, role: Role) -> Option<(u8, u8, u8)> {
+            match role {
+                Role::Number => Some((0, 0, 255)),
+                Role::Header => Some((255, 255, 255)),
+                Role::Ok => Some((0, 255, 0)),
+                Role::Command => Some((1, 2, 3)),
+                Role::Option => Some((4, 5, 6)),
+                Role::Placeholder => Some((7, 8, 9)),
+                Role::Err => Some((200, 0, 0)),
+                Role::Emphasis => Some((250, 250, 0)),
+                _ => None,
+            }
+        }
     }
 
-    fn colored() -> (tempfile::TempDir, Shell) {
+    fn engine(color: bool) -> (tempfile::TempDir, Shell) {
         let (dir, mut shell) = shell();
-        shell.internal = Some(HostRef(Arc::new(Json)));
-        shell.highlighter = Some(HighlighterRef(Arc::new(Digits)));
+        shell.internal = Some(HostRef(Arc::new(Engine)));
+        if color {
+            shell.highlighter = Some(HighlighterRef(Arc::new(Theme)));
+        }
         (dir, shell)
     }
 
-    const RED: &str = "\x1b[38;2;255;0;0m";
+    /// What `pulsar show performance` prints when piped (also what a reader sees
+    /// without the colours).
+    const TABLE: &str = "\
+window_ms  500
+warnings   -
+
+runtimes (2)
+id  label           state    frames    fps  frame_ms  cpu_ms  gpu_ms  gpu_memory_mb
+ 1  Level viewport  Running    5120  59.87      16.7    2.41    9.12         1843.5
+ 2  Game preview    Paused       88      0         -       -       -              -
+
+stats (3)
+runtime         stat          value
+Level viewport  draw_calls     1204
+Level viewport  vertices    8123456
+Level viewport  instances       330
+";
 
     #[test]
-    fn json_is_pretty_printed_and_highlighted_for_a_reader() {
-        let (_dir, mut shell) = colored();
-        let (status, out, _) = run(&mut shell, "pulsar show data");
+    fn show_performance_is_a_table_by_default() {
+        let (_dir, mut shell) = engine(false);
+        let (status, out, _) = run(&mut shell, "pulsar show performance");
         assert_eq!(status, 0);
-        assert!(out.contains("{\n  \"fps\": "), "{out:?}");
+        assert_eq!(out, TABLE);
+        assert!(!out.contains('\x1b') && !out.contains('{'));
+    }
+
+    #[test]
+    fn a_pipe_or_redirect_gets_the_same_columns_without_colour() {
+        let (_dir, mut shell) = engine(true);
+        assert_eq!(run(&mut shell, "pulsar show performance | cat").1, TABLE);
+        assert_eq!(
+            run(&mut shell, "pulsar show performance | grep -c Level").1,
+            "4\n"
+        );
+        run(&mut shell, "pulsar show performance > out.txt");
+        assert_eq!(run(&mut shell, "cat out.txt").1, TABLE);
+        // One record per line: a row is found whole.
+        let row = run(&mut shell, "pulsar show performance | grep Paused").1;
+        assert!(row.starts_with(" 2  Game preview"), "{row:?}");
+    }
+
+    #[test]
+    fn a_reader_gets_the_theme_colours() {
+        let (_dir, mut shell) = engine(true);
+        let (_, out, _) = run(&mut shell, "pulsar show performance");
         assert!(
-            out.contains(&format!("{RED}6\x1b[39m{RED}0\x1b[39m")),
+            out.contains("\x1b[1m\x1b[38;2;255;255;255mlabel\x1b[0m"),
             "{out:?}"
         );
-    }
-
-    #[test]
-    fn pipes_and_redirects_get_plain_text() {
-        let (_dir, mut shell) = colored();
-        let plain = "{\n  \"fps\": 60,\n  \"stats\": {\n    \"draw_calls\": 12\n  }\n}\n";
-        assert_eq!(run(&mut shell, "pulsar show data | cat").1, plain);
-        assert_eq!(run(&mut shell, "pulsar show data | grep -c fps").1, "1\n");
-        run(&mut shell, "pulsar show data > out.json");
-        assert_eq!(run(&mut shell, "cat out.json").1, plain);
-        assert!(!run(&mut shell, "pulsar show data | cat").1.contains('\x1b'));
-    }
-
-    #[test]
-    fn without_a_highlighter_it_is_plain() {
-        let (_dir, mut shell) = {
-            let (dir, mut shell) = super::shell();
-            shell.internal = Some(HostRef(Arc::new(Json)));
-            (dir, shell)
+        assert!(out.contains("\x1b[38;2;0;255;0mRunning\x1b[0m"), "{out:?}");
+        assert!(out.contains("\x1b[38;2;0;0;255m59.87\x1b[0m"), "{out:?}");
+        // The same text under the colours.
+        let plain: String = {
+            let mut text = String::new();
+            let mut chars = out.chars();
+            while let Some(c) = chars.next() {
+                if c == '\x1b' {
+                    for c in chars.by_ref() {
+                        if c == 'm' {
+                            break;
+                        }
+                    }
+                } else {
+                    text.push(c);
+                }
+            }
+            text
         };
-        let out = run(&mut shell, "pulsar show data").1;
-        assert!(!out.contains('\x1b') && out.starts_with("{\n"), "{out:?}");
+        assert_eq!(plain, TABLE);
     }
 
     #[test]
-    fn flags_choose_the_format() {
-        let (_dir, mut shell) = colored();
-        // Text stays text; --json prints the command's JSON form.
-        assert_eq!(run(&mut shell, "pulsar show text").1, "fps 60\n");
-        let json = run(&mut shell, "pulsar show text --json | cat").1;
-        assert_eq!(json, "{\n  \"fps\": 60\n}\n");
-        assert_eq!(
-            run(&mut shell, "pulsar show text --format=json | cat").1,
-            json
+    fn json_is_pretty_and_highlighted_only_when_asked_and_read() {
+        let (_dir, mut shell) = engine(true);
+        let (_, out, _) = run(&mut shell, "pulsar show performance --json");
+        assert!(out.starts_with("{\n  \"window_ms\": "), "{out:?}");
+        assert!(out.contains("\x1b[38;2;255;0;0m5\x1b[39m"), "{out:?}");
+        let piped = run(&mut shell, "pulsar show performance --json | cat").1;
+        assert!(
+            !piped.contains('\x1b') && piped.contains("\"runtimes\": ["),
+            "{piped:?}"
         );
-        // `plain` keeps JSON text as the command printed it.
-        let (_, out, _) = run(&mut shell, "pulsar show data --format plain");
-        assert_eq!(out, "{\"fps\":60,\"stats\":{\"draw_calls\":12}}\n");
-        // Unknown format and a command with no JSON form: status 2 and 1.
-        let (status, _, err) = run(&mut shell, "pulsar show data --format yaml");
+        let by_name = run(&mut shell, "pulsar show performance --format=json | cat").1;
+        assert_eq!(by_name, piped);
+    }
+
+    #[test]
+    fn every_command_takes_the_output_flags() {
+        let (_dir, mut shell) = engine(false);
+        for command in ["show performance", "show text", "show wide", "show flag"] {
+            for flags in [
+                "--json",
+                "--format json",
+                "--format=table",
+                "--format plain",
+                "--wide",
+                "--no-trunc",
+            ] {
+                let (status, _, err) = run(&mut shell, &format!("pulsar {command} {flags}"));
+                assert_eq!(status, 0, "{command} {flags}: {err}");
+            }
+        }
+        // A command with no JSON form still has one.
+        let out = run(&mut shell, "pulsar show text --json").1;
+        assert_eq!(out, "{\n  \"text\": \"fps 60\"\n}\n");
+        // Plain text results stay as printed, whatever the table default.
+        assert_eq!(run(&mut shell, "pulsar show text").1, "fps 60\n");
+        assert_eq!(
+            run(&mut shell, "pulsar show text --format table").1,
+            "fps 60\n"
+        );
+        // An unknown format is a usage error.
+        let (status, _, err) = run(&mut shell, "pulsar show text --format yaml");
         assert_eq!(status, 2);
-        assert!(err.contains("unknown format `yaml`"), "{err}");
+        assert!(err.contains("table, json, plain"), "{err}");
+        // A command's own argument of the same name wins.
+        let out = run(&mut shell, "pulsar show flag --wide").1;
+        assert_eq!(out, "wide  true\n");
+    }
+
+    #[test]
+    fn cells_are_cut_unless_wide() {
+        let (_dir, mut shell) = engine(false);
+        let cut = run(&mut shell, "pulsar show wide").1;
+        assert!(cut.lines().nth(1).unwrap().ends_with('…'), "{cut}");
+        for flag in ["--wide", "--no-trunc"] {
+            let whole = run(&mut shell, &format!("pulsar show wide {flag}")).1;
+            assert_eq!(whole.lines().nth(1).unwrap(), "x".repeat(60));
+        }
+    }
+
+    /// The text without the colour codes.
+    fn stripped(text: &str) -> String {
+        let mut out = String::new();
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            if c == '\x1b' {
+                for c in chars.by_ref() {
+                    if c == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_help_page_is_styled_for_a_reader() {
+        let (_dir, mut shell) = engine(true);
+        let (status, out, _) = run(&mut shell, "pulsar help");
+        assert_eq!(status, 0);
+        // Section headings are bold, commands and options have their colours,
+        // placeholders theirs.
+        assert!(
+            out.contains("\x1b[1m\x1b[38;2;255;255;255mUsage\x1b[0m"),
+            "{out:?}"
+        );
+        assert!(
+            out.contains("\x1b[38;2;1;2;3mperformance\x1b[0m"),
+            "{out:?}"
+        );
+        assert!(out.contains("\x1b[38;2;4;5;6m--json\x1b[0m"), "{out:?}");
+        assert!(
+            out.contains("\x1b[38;2;7;8;9m<command> [subcommand] [arguments]\x1b[0m"),
+            "{out:?}"
+        );
+        // The same page as without a theme: aligned text, nothing else.
+        let (_dir, mut bare) = engine(false);
+        let plain = run(&mut bare, "pulsar help").1;
+        assert!(!plain.contains('\x1b'));
+        assert_eq!(stripped(&out), plain);
+        assert!(plain.contains("\n  show\n    flag"), "{plain}");
+        assert!(
+            plain.contains("\n    performance  show_performance"),
+            "{plain}"
+        );
+    }
+
+    #[test]
+    fn help_is_plain_in_a_pipe_a_redirect_and_for_every_spelling() {
+        let (_dir, mut shell) = engine(true);
+        let plain = stripped(&run(&mut shell, "pulsar help").1);
+        for line in [
+            "pulsar help | cat",
+            "pulsar --help | cat",
+            "pulsar | cat",
+            "pulsar -h | cat",
+        ] {
+            assert_eq!(run(&mut shell, line).1, plain, "{line}");
+        }
+        run(&mut shell, "pulsar help > page.txt");
+        assert_eq!(run(&mut shell, "cat page.txt").1, plain);
+        for line in [
+            "pulsar help show performance",
+            "pulsar show performance --help",
+            "pulsar show performance -h",
+        ] {
+            let styled = run(&mut shell, line).1;
+            assert!(styled.contains("\x1b[38;2;1;2;3m"), "{line}: {styled:?}");
+            assert!(
+                styled.contains("\x1b[38;2;4;5;6m--json"),
+                "{line}: {styled:?}"
+            );
+            let page = stripped(&styled);
+            assert!(
+                page.starts_with("Usage\n  pulsar show performance"),
+                "{page}"
+            );
+            assert!(
+                page.contains(
+                    "\nExamples\n  pulsar show performance\n  pulsar show performance --json\n"
+                ),
+                "{page}"
+            );
+        }
+        let group = stripped(&run(&mut shell, "pulsar help show").1);
+        assert!(group.contains("Subcommands\n  flag"), "{group}");
+        assert!(
+            group.contains("\n  performance  show_performance\n"),
+            "{group}"
+        );
+    }
+
+    #[test]
+    fn descriptions_wrap_at_the_terminal_width() {
+        let (_dir, mut shell) = engine(false);
+        shell.columns = 44;
+        let page = run(&mut shell, "pulsar help").1;
+        let widest = page.lines().map(|line| line.chars().count()).max().unwrap();
+        assert!(widest <= 44, "{widest}: {page}");
+        assert!(page.contains("plain is the"), "{page}");
+    }
+
+    #[test]
+    fn errors_are_coloured_with_the_offending_word_emphasised() {
+        let (_dir, mut shell) = engine(true);
+        let (status, out, err) = run(&mut shell, "pulsar shw performance");
+        assert_eq!((status, out.as_str()), (127, ""));
+        assert!(err.contains("\x1b[38;2;250;250;0m`shw`\x1b[0m"), "{err:?}");
+        assert!(err.contains("\x1b[38;2;200;0;0m"), "{err:?}");
+
+        let err = run(&mut shell, "pulsar shw").2;
+        assert_eq!(
+            stripped(&err),
+            "pulsar: unknown command `shw`, did you mean `show`? (`pulsar help` lists the commands)\n"
+        );
+        assert_eq!(run(&mut shell, "pulsar shw").0, 127);
+
+        let err = stripped(&run(&mut shell, "pulsar show perf").2);
+        assert_eq!(
+            err,
+            "pulsar show: no subcommand `perf`, did you mean `performance`?; available: flag, performance, text, wide\n"
+        );
+        let err = stripped(&run(&mut shell, "pulsar show performance --bogus").2);
+        assert!(
+            err.starts_with("pulsar: unknown argument `--bogus`"),
+            "{err}"
+        );
+        assert!(err.contains("\nusage: pulsar show performance"), "{err}");
+    }
+
+    #[test]
+    fn errors_are_plain_when_stderr_is_not_read() {
+        let (_dir, mut shell) = engine(true);
+        run(&mut shell, "pulsar frobnicate 2> err.txt");
+        let saved = run(&mut shell, "cat err.txt").1;
+        assert!(!saved.contains('\x1b'), "{saved:?}");
+        assert!(
+            saved.starts_with("pulsar: unknown command `frobnicate`"),
+            "{saved:?}"
+        );
+        let (_dir, mut bare) = engine(false);
+        assert!(!run(&mut bare, "pulsar frobnicate").2.contains('\x1b'));
     }
 }

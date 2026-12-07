@@ -28,7 +28,10 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use crate::format::{present, Format, Render, Want};
+mod pages;
+
+use self::pages::Out;
+use crate::format::{present, Render, Want};
 use crate::parse::{Command, Part};
 
 /// One command the host offers.
@@ -102,24 +105,6 @@ pub struct Outcome {
     pub status: i32,
 }
 
-impl Outcome {
-    fn out(text: String) -> Self {
-        Self {
-            stdout: text,
-            stderr: String::new(),
-            status: 0,
-        }
-    }
-
-    fn fail(status: i32, text: String) -> Self {
-        Self {
-            stdout: String::new(),
-            stderr: text,
-            status,
-        }
-    }
-}
-
 pub const UNKNOWN: i32 = 127;
 pub const USAGE: i32 = 2;
 
@@ -154,32 +139,6 @@ fn groups(tools: &[Tool]) -> Vec<(String, Vec<&Tool>)> {
 
 fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or("").trim()
-}
-
-/// The list of commands and subcommands.
-pub fn help_text(tools: &[Tool]) -> String {
-    let mut text = String::from(
-        "pulsar <command> [subcommand] [arguments]   run an engine command\n\
-         pulsar help <command> [subcommand]          list a command's subcommands or arguments\n\
-         <command> --json | --format json|plain      show the result as JSON, or as plain text\n\n",
-    );
-    if tools.is_empty() {
-        text.push_str("No commands are available.\n");
-        return text;
-    }
-    for (command, members) in groups(tools) {
-        text.push_str(&format!("{command}\n"));
-        for tool in members {
-            let sub = words_of(split(&tool.name).1);
-            let title = if tool.title.is_empty() {
-                first_line(&tool.description)
-            } else {
-                &tool.title
-            };
-            text.push_str(&format!("  {sub:<24}{title}\n"));
-        }
-    }
-    text
 }
 
 /// A property's type as the usage line words it.
@@ -223,46 +182,6 @@ fn properties(tool: &Tool) -> Vec<(String, &Value, bool)> {
     ordered
 }
 
-/// `pulsar show performance [--window-ms <int>]`.
-fn usage(tool: &Tool) -> String {
-    let (command, sub) = split(&tool.name);
-    let mut line = format!("pulsar {command}");
-    if !sub.is_empty() {
-        line.push(' ');
-        line.push_str(&words_of(sub));
-    }
-    for (name, schema, required) in properties(tool) {
-        let name = words_of(&name);
-        if required {
-            line.push_str(&format!(" <{name}>"));
-        } else {
-            line.push_str(&format!(" [--{name} <{}>]", kind(schema)));
-        }
-    }
-    line
-}
-
-fn tool_help(tool: &Tool) -> String {
-    let mut text = format!("{}\n\n{}\n", usage(tool), tool.description.trim());
-    let props = properties(tool);
-    if !props.is_empty() {
-        text.push_str("\nArguments:\n");
-        for (name, schema, required) in props {
-            let note = schema
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let required = if required { " (required)" } else { "" };
-            text.push_str(&format!(
-                "  --{:<22}{}{required}  {note}\n",
-                words_of(&name),
-                kind(schema)
-            ));
-        }
-    }
-    text
-}
-
 fn find<'a>(tools: &'a [Tool], name: &str) -> Option<&'a Tool> {
     tools.iter().find(|tool| normal(&tool.name) == name)
 }
@@ -275,20 +194,6 @@ fn group<'a>(tools: &'a [Tool], command: &str) -> Vec<&'a Tool> {
         .collect();
     members.sort_by(|a, b| a.name.cmp(&b.name));
     members
-}
-
-fn group_help(command: &str, members: &[&Tool]) -> String {
-    let mut text = format!("pulsar {command} <subcommand> [arguments]\n\n");
-    for tool in members {
-        let sub = words_of(split(&tool.name).1);
-        let title = if tool.title.is_empty() {
-            first_line(&tool.description)
-        } else {
-            &tool.title
-        };
-        text.push_str(&format!("  {sub:<24}{title}\n"));
-    }
-    text
 }
 
 /// The leading words that can name a command (not options or `name=value`).
@@ -308,46 +213,29 @@ fn resolve<'a>(tools: &'a [Tool], words: &[String]) -> Option<(&'a Tool, usize)>
     })
 }
 
-fn help_for(tools: &[Tool], words: &[String]) -> Outcome {
+/// The list of commands and subcommands, as plain text.
+pub fn help_text(tools: &[Tool]) -> String {
+    crate::table::to_text(&pages::help_page(tools, Render::PLAIN.columns), None)
+}
+
+fn help_for(tools: &[Tool], words: &[String], columns: usize) -> Out {
     if words.is_empty() {
-        return Outcome::out(help_text(tools));
+        return Out::doc(pages::help_page(tools, columns));
     }
     if let Some((tool, count)) = resolve(tools, words) {
         if count == words.len() {
-            return Outcome::out(tool_help(tool));
+            return Out::doc(pages::tool_page(tool, columns));
         }
     }
     let command = normal(&words[0]);
     let members = group(tools, &command);
     if members.is_empty() {
-        return unknown(&words[0]);
+        return pages::unknown(&words[0], tools);
     }
     if words.len() > 1 {
-        return no_subcommand(&command, &words[1], &members);
+        return pages::no_subcommand(&command, &words[1], &members);
     }
-    Outcome::out(group_help(&command, &members))
-}
-
-fn unknown(word: &str) -> Outcome {
-    Outcome::fail(
-        UNKNOWN,
-        format!("pulsar: unknown command `{word}` (`pulsar help` lists the commands)\n"),
-    )
-}
-
-fn no_subcommand(command: &str, word: &str, members: &[&Tool]) -> Outcome {
-    let subs: Vec<String> = members
-        .iter()
-        .map(|tool| words_of(split(&tool.name).1))
-        .filter(|sub| !sub.is_empty())
-        .collect();
-    Outcome::fail(
-        USAGE,
-        format!(
-            "pulsar {command}: no subcommand `{word}`; available: {}\n",
-            subs.join(", ")
-        ),
-    )
+    Out::doc(pages::group_page(&command, &members, columns))
 }
 
 fn truthy(text: &str) -> Option<bool> {
@@ -482,16 +370,18 @@ pub fn execute(host: Option<&dyn Host>, words: &[String]) -> Outcome {
     execute_with(host, words, &Render::PLAIN)
 }
 
-/// The output flags every command takes: `--json`, `--format <name>`
-/// (`--format=<name>`). A command with an argument of that name keeps it.
-/// Returns the words without them and what was asked.
-fn output_flags(tool: &Tool, words: &[String]) -> Result<(Vec<String>, Want), String> {
+/// The output flags every command takes, whatever its own arguments: `--json`,
+/// `--format table|json|plain` (`--format=<name>`), `--wide` and `--no-trunc`
+/// (whole table cells). A command with an argument of that name keeps it.
+/// Returns the words without them, what was asked and whether cells stay whole.
+fn output_flags(tool: &Tool, words: &[String]) -> Result<(Vec<String>, Want, bool), String> {
     let own = |name: &str| {
         properties(tool)
             .iter()
             .any(|(key, _, _)| normal(key) == name)
     };
     let mut want = Want::Auto;
+    let mut wide = false;
     let mut rest = Vec::new();
     let mut iter = words.iter();
     while let Some(word) = iter.next() {
@@ -500,7 +390,9 @@ fn output_flags(tool: &Tool, words: &[String]) -> Result<(Vec<String>, Want), St
                 rest.push(word.clone());
                 rest.extend(iter.by_ref().cloned());
             }
-            "--json" if !own("json") => want = Want::Format(Format::Json),
+            "--json" if !own("json") => want = Want::Json,
+            "--wide" if !own("wide") => wide = true,
+            "--no-trunc" if !own("no_trunc") => wide = true,
             "--format" if !own("format") => {
                 let name = iter.next().ok_or("`--format` needs a value")?;
                 want = format_named(name)?;
@@ -511,40 +403,45 @@ fn output_flags(tool: &Tool, words: &[String]) -> Result<(Vec<String>, Want), St
             _ => rest.push(word.clone()),
         }
     }
-    Ok((rest, want))
+    Ok((rest, want, wide))
 }
 
 fn format_named(name: &str) -> Result<Want, String> {
-    Format::from_name(name).map(Want::Format).ok_or_else(|| {
-        format!(
-            "unknown format `{name}`; choose {}",
-            Format::NAMES.join(", ")
-        )
-    })
+    Want::from_name(name)
+        .ok_or_else(|| format!("unknown format `{name}`; choose {}", Want::NAMES.join(", ")))
 }
 
-/// Run `pulsar <words>`, showing structured output as `render` says.
+/// Run `pulsar <words>`, showing structured output and help as `render` says.
 pub fn execute_with(host: Option<&dyn Host>, words: &[String], render: &Render) -> Outcome {
+    run(host, words, render).finish(render)
+}
+
+fn run(host: Option<&dyn Host>, words: &[String], render: &Render) -> Out {
+    let columns = render.columns;
     let Some(host) = host else {
-        return Outcome::fail(
+        return Out::fail_doc(
             1,
-            "pulsar: the engine's commands are not available in this terminal\n".into(),
+            vec![pages::message(
+                "the engine's commands are not available in this terminal",
+            )],
         );
     };
     let tools = host.tools();
     let Some(first) = words.first().map(String::as_str) else {
-        return Outcome::out(help_text(&tools));
+        return Out::doc(pages::help_page(&tools, columns));
     };
     if matches!(first, "help" | "--help" | "-h" | "?") {
-        return help_for(&tools, &words[1..]);
+        return help_for(&tools, &words[1..], columns);
     }
     let Some((tool, count)) = resolve(&tools, words) else {
         let command = normal(first);
         let members = group(&tools, &command);
         return match (members.is_empty(), words.get(1)) {
-            (true, _) => unknown(first),
-            (false, Some(sub)) if !sub.starts_with('-') => no_subcommand(&command, sub, &members),
-            (false, _) => Outcome::fail(USAGE, group_help(&command, &members)),
+            (true, _) => pages::unknown(first, &tools),
+            (false, Some(sub)) if !sub.starts_with('-') => {
+                pages::no_subcommand(&command, sub, &members)
+            }
+            (false, _) => pages::missing_subcommand(&command, &members, columns),
         };
     };
     let rest = &words[count..];
@@ -552,34 +449,33 @@ pub fn execute_with(host: Option<&dyn Host>, words: &[String], render: &Render) 
         .iter()
         .any(|word| matches!(word.as_str(), "--help" | "-h"))
     {
-        return Outcome::out(tool_help(tool));
+        return Out::doc(pages::tool_page(tool, columns));
     }
-    let bad = |message: String| {
-        Outcome::fail(
-            USAGE,
-            format!("pulsar: {message}\nusage: {}\n", usage(tool)),
-        )
-    };
-    let (rest, want) = match output_flags(tool, rest) {
+    let (rest, want, wide) = match output_flags(tool, rest) {
         Ok(found) => found,
-        Err(message) => return bad(message),
+        Err(message) => return pages::bad_arguments(tool, &message),
     };
     let json = match arguments(tool, &rest) {
         Ok(json) => json,
-        Err(message) => return bad(message),
+        Err(message) => return pages::bad_arguments(tool, &message),
     };
     match host.call(&tool.name, &json) {
-        None => unknown(first),
+        None => pages::unknown(first, &tools),
         Some(reply) if reply.is_error => {
             let mut text = reply.text;
             if !text.ends_with('\n') {
                 text.push('\n');
             }
-            Outcome::fail(1, text)
+            Out::fail_text(1, text)
         }
-        Some(reply) => match present(&reply.text, reply.structured.as_deref(), want, render) {
-            Ok(text) => Outcome::out(text),
-            Err(message) => Outcome::fail(1, format!("pulsar: {message}\n")),
+        Some(reply) => match present(
+            &reply.text,
+            reply.structured.as_deref(),
+            want,
+            &Render { wide, ..*render },
+        ) {
+            Ok(text) => Out::text(text),
+            Err(message) => Out::fail_doc(1, vec![pages::message(&message)]),
         },
     }
 }
@@ -831,8 +727,18 @@ mod tests {
             let outcome = run(&host, line);
             assert_eq!(outcome.status, 0, "{line}");
             let text = outcome.stdout;
-            assert!(text.contains("show\n  performance"), "{text}");
-            assert!(text.contains("profile\n  frame-times"), "{text}");
+            assert!(
+                text.contains("\n  show\n    performance  Show performance"),
+                "{text}"
+            );
+            assert!(
+                text.contains("\n  profile\n    frame-times  Frame times"),
+                "{text}"
+            );
+            assert!(
+                text.contains("Commands\n") && !text.contains('\x1b'),
+                "{text}"
+            );
             assert!(text.contains("Show performance"), "{text}");
         }
         assert!(run(&host, "help show").stdout.contains("performance"));

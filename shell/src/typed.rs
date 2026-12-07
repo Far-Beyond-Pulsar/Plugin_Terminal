@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn the_grid_gets_plain_pretty_json_without_escapes() {
+    fn the_grid_gets_a_plain_table_without_escapes() {
         struct Data;
         impl Host for Data {
             fn tools(&self) -> Vec<Tool> {
@@ -247,10 +247,7 @@ mod tests {
             HostRef(Arc::new(Data)),
         );
         assert_eq!(status, 0);
-        assert_eq!(
-            String::from_utf8(screen).unwrap(),
-            "{\r\n  \"a\": 1\r\n}\r\n"
-        );
+        assert_eq!(String::from_utf8(screen).unwrap(), "a  1\r\n");
     }
 
     #[test]

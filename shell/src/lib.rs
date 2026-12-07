@@ -14,10 +14,12 @@ mod builtins;
 pub mod complete;
 mod exec;
 pub mod format;
+mod help;
 pub mod internal;
 mod ls;
 mod navigate;
 pub mod parse;
+pub mod table;
 pub mod typed;
 
 pub use builtins::BUILTINS;

@@ -176,6 +176,8 @@ struct Endpoints {
     stdout: Sink,
     stderr: Sink,
     color: bool,
+    /// Whether what goes to stderr is read by a person.
+    err_color: bool,
     alone: bool,
 }
 
@@ -400,6 +402,7 @@ impl Shell {
                 stderr: Sink::Pipe(err_writer.try_clone()?),
                 // Colour only what the user reads.
                 color: last,
+                err_color: true,
                 alone: count == 1,
             };
             stdin = next;
@@ -456,9 +459,11 @@ impl Shell {
                 }
                 Redirect::Stderr { to, append } => {
                     endpoints.stderr = Sink::File(self.open_target(to, *append)?);
+                    endpoints.err_color = false;
                 }
                 Redirect::StderrToStdout => {
                     endpoints.stderr = endpoints.stdout.try_clone()?;
+                    endpoints.err_color = endpoints.color;
                 }
             }
         }
@@ -582,10 +587,15 @@ impl Shell {
         };
         let host = self.internal.clone();
         let highlighter = self.highlighter.clone();
+        let columns = self.columns;
+        let err_color = endpoints.err_color;
         let run = move |io: &mut Io| {
             // Colour only for a reader: the last stage, not redirected.
             let render = crate::format::Render {
                 color: io.color,
+                color_err: err_color,
+                columns,
+                wide: false,
                 highlighter: highlighter.as_ref().map(|h| &*h.0),
             };
             let outcome =
