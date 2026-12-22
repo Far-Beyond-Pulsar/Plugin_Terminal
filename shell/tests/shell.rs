@@ -276,6 +276,9 @@ mod pulsar {
     #[test]
     fn only_the_word_pulsar_is_an_engine_command() {
         let (_dir, mut shell, engine) = with_engine();
+        // `command pulsar` runs a program of that name, and a test run has
+        // the build's own `pulsar` on the PATH.
+        assert_eq!(run(&mut shell, "export PATH=").0, 0);
         for line in [
             "pulsarfoo show memory",
             "./pulsar show memory",
