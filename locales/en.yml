@@ -1,0 +1,11 @@
+# terminal plugin - en
+
+Terminal.Title: "Terminal"
+Terminal.Prompt.Command: "Type a command, or `help`"
+Terminal.Prompt.RunningInput: "Input for the running command (Ctrl+D ends it)"
+Terminal.CopyOutput: "Copy output"
+Terminal.RunAgain: "Run again"
+Terminal.Stop: "Stop"
+Terminal.MoreSuggestions: "+%{count} more"
+Terminal.CloseTab: "Close tab (Ctrl+Shift+W)"
+Terminal.NewTab: "New tab (Ctrl+Shift+T)"
