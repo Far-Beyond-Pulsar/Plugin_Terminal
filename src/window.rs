@@ -4,6 +4,7 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar};
 
@@ -124,7 +125,7 @@ impl TerminalWindow {
             .ghost()
             .xsmall()
             .icon(IconName::Close)
-            .tooltip("Close tab (Ctrl+Shift+W)")
+            .tooltip(t!("Terminal.CloseTab").to_string())
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.close_tab(index, window, cx);
@@ -169,7 +170,7 @@ impl TerminalWindow {
                 .ghost()
                 .small()
                 .icon(IconName::Plus)
-                .tooltip("New tab (Ctrl+Shift+T)")
+                .tooltip(t!("Terminal.NewTab").to_string())
                 .on_click(cx.listener(|this, _, window, cx| this.add_tab(window, cx))),
         );
         TitleBar::new().child(

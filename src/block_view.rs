@@ -4,6 +4,7 @@
 //! the plugin's own shell (`pulsar_shell`); a full-screen program takes the
 //! window over on the character grid until it ends.
 
+use rust_i18n::t;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -169,8 +170,9 @@ impl BlockTerminal {
         shell.internal = Some(crate::engine_commands::host());
         // One pipe, so output and errors appear in the order written.
         shell.merge_streams = true;
-        let prompt =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Type a command, or `help`"));
+        let prompt = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("Terminal.Prompt.Command").to_string())
+        });
         let prompt_events = cx.subscribe_in(&prompt, window, Self::on_prompt_event);
         Self {
             branch: git_branch(&shell.cwd),
@@ -332,7 +334,7 @@ impl BlockTerminal {
         }
         self.running = Some(Running { job, done });
         self.prompt.update(cx, |prompt, cx| {
-            prompt.set_placeholder("Input for the running command (Ctrl+D ends it)", window, cx)
+            prompt.set_placeholder(t!("Terminal.Prompt.RunningInput").to_string(), window, cx)
         });
         cx.spawn_in(window, async move |this, cx| loop {
             cx.background_executor().timer(FRAME).await;
@@ -389,7 +391,7 @@ impl BlockTerminal {
         }
         self.branch = git_branch(&self.shell.cwd);
         self.prompt.update(cx, |prompt, cx| {
-            prompt.set_placeholder("Type a command, or `help`", window, cx)
+            prompt.set_placeholder(t!("Terminal.Prompt.Command").to_string(), window, cx)
         });
         if self.shell.exited {
             cx.emit(BlockTerminalEvent::Closed);
@@ -753,7 +755,7 @@ impl BlockTerminal {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Copy)
-                    .tooltip("Copy output")
+                    .tooltip(t!("Terminal.CopyOutput").to_string())
                     .on_click(move |_, _, cx| {
                         let text = printed.lock().text();
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -764,7 +766,7 @@ impl BlockTerminal {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Redo)
-                    .tooltip("Run again")
+                    .tooltip(t!("Terminal.RunAgain").to_string())
                     .disabled(self.running.is_some())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.run(rerun.clone(), window, cx);
@@ -831,7 +833,11 @@ impl BlockTerminal {
                 .flex_wrap()
                 .children(buttons)
                 .when(hidden > 0, |row| {
-                    row.child(div().text_xs().child(format!("+{hidden} more")))
+                    row.child(
+                        div()
+                            .text_xs()
+                            .child(t!("Terminal.MoreSuggestions", count = hidden).to_string()),
+                    )
                 }),
         )
     }
@@ -866,7 +872,7 @@ impl BlockTerminal {
                             Button::new("stop")
                                 .danger()
                                 .small()
-                                .label("Stop")
+                                .label(t!("Terminal.Stop").to_string())
                                 .on_click(cx.listener(|this, _, _, _| this.stop())),
                         )
                     }),
@@ -976,9 +982,8 @@ fn is_local_dir(path: &Path) -> bool {
 fn git_branch(directory: &Path) -> Option<SharedString> {
     use engine_fs::FsProvider as _;
     let disk = engine_fs::LocalFsProvider::new();
-    let read = |path: &Path| -> Option<String> {
-        String::from_utf8(disk.read_file(path).ok()?).ok()
-    };
+    let read =
+        |path: &Path| -> Option<String> { String::from_utf8(disk.read_file(path).ok()?).ok() };
     let dot_git = directory
         .ancestors()
         .map(|ancestor| ancestor.join(".git"))
