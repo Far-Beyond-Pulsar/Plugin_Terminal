@@ -3,6 +3,8 @@
 //! plugin's own shell (`pulsar_shell`); full-screen programs run on a
 //! character grid.
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 pub mod block_view;
 pub mod engine_commands;
 pub mod engine_highlight;
@@ -34,7 +36,7 @@ pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
     p.add(ui_shell::editor_tools::EditorToolRegistration {
         origin: p.origin(),
         id: "tool.terminal",
-        label: || "Terminal".to_string(),
+        label: || rust_i18n::t!("Terminal.Title").to_string(),
         icon: ui::IconName::SquareTerminal,
         order: 50,
         open: open_terminal_window,
