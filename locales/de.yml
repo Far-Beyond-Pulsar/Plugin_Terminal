@@ -1,0 +1,27 @@
+# terminal plugin - de
+
+Terminal.Title: "Terminal"
+Terminal.Prompt.Command: "Befehl eingeben oder `help`"
+Terminal.Prompt.RunningInput: "Eingabe für den laufenden Befehl (Strg+D beendet sie)"
+Terminal.CopyOutput: "Ausgabe kopieren"
+Terminal.RunAgain: "Erneut ausführen"
+Terminal.Stop: "Stoppen"
+Terminal.MoreSuggestions: "+%{count} weitere"
+Terminal.CloseTab: "Tab schließen (Strg+Umschalt+W)"
+Terminal.NewTab: "Neuer Tab (Strg+Umschalt+T)"
+
+
+"The terminal window": "Das Terminalfenster"
+"The fixed-width font to draw in. Empty: the first installed of JetBrains Mono, Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono. A font with uneven widths misaligns columns": "Die Festbreitenschrift zum Zeichnen. Leer: die erste installierte aus JetBrains Mono, Cascadia Mono, Consolas, Menlo und DejaVu Sans Mono. Eine Schrift mit ungleichen Breiten verschiebt Spalten"
+"Text size in pixels": "Textgröße in Pixeln"
+"The most lines kept of one command's output; the oldest are dropped. Applies to commands run from then on": "Die höchstens aufbewahrte Zeilenzahl der Ausgabe eines Befehls; die ältesten werden verworfen. Gilt für ab dann ausgeführte Befehle"
+"The most commands whose output stays in the window; the oldest are removed as new ones run": "Die höchstens im Fenster verbleibende Zahl von Befehlen mit Ausgabe; die ältesten werden bei neuen entfernt"
+"History lines of the character grid that full-screen programs run on. Applies to programs started from then on": "Verlaufszeilen des Zeichenrasters, auf dem Vollbildprogramme laufen. Gilt für ab dann gestartete Programme"
+"Font": "Schriftart"
+"Font Size": "Schriftgröße"
+"Lines per Command": "Zeilen pro Befehl"
+"Commands Kept": "Aufbewahrte Befehle"
+"Full-Screen Scrollback": "Vollbild-Verlauf"
+"Automatic": "Automatisch"
+"Appearance": "Darstellung"
+"History": "Verlauf"

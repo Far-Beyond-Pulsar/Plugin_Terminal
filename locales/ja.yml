@@ -1,0 +1,27 @@
+# terminal plugin - ja
+
+Terminal.Title: "ターミナル"
+Terminal.Prompt.Command: "コマンドを入力、または `help`"
+Terminal.Prompt.RunningInput: "実行中のコマンドへの入力（Ctrl+D で終了）"
+Terminal.CopyOutput: "出力をコピー"
+Terminal.RunAgain: "再実行"
+Terminal.Stop: "停止"
+Terminal.MoreSuggestions: "ほか %{count} 件"
+Terminal.CloseTab: "タブを閉じる（Ctrl+Shift+W）"
+Terminal.NewTab: "新しいタブ（Ctrl+Shift+T）"
+
+
+"The terminal window": "ターミナルウィンドウ"
+"The fixed-width font to draw in. Empty: the first installed of JetBrains Mono, Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono. A font with uneven widths misaligns columns": "描画に使う等幅フォント。空欄: JetBrains Mono、Cascadia Mono、Consolas、Menlo、DejaVu Sans Mono のうち最初にインストールされているもの。幅が不揃いのフォントは列がずれます"
+"Text size in pixels": "文字サイズ（ピクセル）"
+"The most lines kept of one command's output; the oldest are dropped. Applies to commands run from then on": "1 つのコマンドの出力として保持する最大行数。古い行から破棄します。以降に実行するコマンドに適用されます"
+"The most commands whose output stays in the window; the oldest are removed as new ones run": "ウィンドウに出力を残すコマンドの最大数。新しいコマンドを実行すると古いものから削除します"
+"History lines of the character grid that full-screen programs run on. Applies to programs started from then on": "全画面プログラムが使う文字グリッドの履歴行数。以降に起動するプログラムに適用されます"
+"Font": "フォント"
+"Font Size": "フォントサイズ"
+"Lines per Command": "コマンドごとの行数"
+"Commands Kept": "保持するコマンド数"
+"Full-Screen Scrollback": "全画面のスクロールバック"
+"Automatic": "自動"
+"Appearance": "外観"
+"History": "履歴"

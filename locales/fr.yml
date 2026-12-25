@@ -1,0 +1,27 @@
+# terminal plugin - fr
+
+Terminal.Title: "Terminal"
+Terminal.Prompt.Command: "Saisissez une commande, ou `help`"
+Terminal.Prompt.RunningInput: "Entrée de la commande en cours (Ctrl+D la termine)"
+Terminal.CopyOutput: "Copier la sortie"
+Terminal.RunAgain: "Relancer"
+Terminal.Stop: "Arrêter"
+Terminal.MoreSuggestions: "+%{count} autres"
+Terminal.CloseTab: "Fermer l'onglet (Ctrl+Maj+W)"
+Terminal.NewTab: "Nouvel onglet (Ctrl+Maj+T)"
+
+
+"The terminal window": "La fenêtre du terminal"
+"The fixed-width font to draw in. Empty: the first installed of JetBrains Mono, Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono. A font with uneven widths misaligns columns": "La police à chasse fixe utilisée. Vide : la première installée parmi JetBrains Mono, Cascadia Mono, Consolas, Menlo et DejaVu Sans Mono. Une police à largeurs inégales désaligne les colonnes"
+"Text size in pixels": "Taille du texte en pixels"
+"The most lines kept of one command's output; the oldest are dropped. Applies to commands run from then on": "Le nombre maximal de lignes conservées pour la sortie d'une commande ; les plus anciennes sont supprimées. S'applique aux commandes lancées ensuite"
+"The most commands whose output stays in the window; the oldest are removed as new ones run": "Le nombre maximal de commandes dont la sortie reste dans la fenêtre ; les plus anciennes sont retirées à mesure"
+"History lines of the character grid that full-screen programs run on. Applies to programs started from then on": "Lignes d'historique de la grille de caractères des programmes plein écran. S'applique aux programmes lancés ensuite"
+"Font": "Police"
+"Font Size": "Taille de police"
+"Lines per Command": "Lignes par commande"
+"Commands Kept": "Commandes conservées"
+"Full-Screen Scrollback": "Historique plein écran"
+"Automatic": "Automatique"
+"Appearance": "Apparence"
+"History": "Historique"
