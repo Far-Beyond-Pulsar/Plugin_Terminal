@@ -1,0 +1,27 @@
+# terminal plugin - zh-CN
+
+Terminal.Title: "终端"
+Terminal.Prompt.Command: "输入命令，或 `help`"
+Terminal.Prompt.RunningInput: "正在运行命令的输入（Ctrl+D 结束）"
+Terminal.CopyOutput: "复制输出"
+Terminal.RunAgain: "重新运行"
+Terminal.Stop: "停止"
+Terminal.MoreSuggestions: "还有 %{count} 个"
+Terminal.CloseTab: "关闭标签页（Ctrl+Shift+W）"
+Terminal.NewTab: "新建标签页（Ctrl+Shift+T）"
+
+
+"The terminal window": "终端窗口"
+"The fixed-width font to draw in. Empty: the first installed of JetBrains Mono, Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono. A font with uneven widths misaligns columns": "用于绘制的等宽字体。留空：依次使用已安装的 JetBrains Mono、Cascadia Mono、Consolas、Menlo、DejaVu Sans Mono。宽度不一的字体会导致列错位"
+"Text size in pixels": "文字大小（像素）"
+"The most lines kept of one command's output; the oldest are dropped. Applies to commands run from then on": "单个命令输出保留的最大行数，超出时丢弃最早的行。对之后运行的命令生效"
+"The most commands whose output stays in the window; the oldest are removed as new ones run": "窗口中保留输出的最大命令数；运行新命令时移除最早的"
+"History lines of the character grid that full-screen programs run on. Applies to programs started from then on": "全屏程序所用字符网格的历史行数。对之后启动的程序生效"
+"Font": "字体"
+"Font Size": "字号"
+"Lines per Command": "每个命令的行数"
+"Commands Kept": "保留的命令数"
+"Full-Screen Scrollback": "全屏回滚"
+"Automatic": "自动"
+"Appearance": "外观"
+"History": "历史记录"

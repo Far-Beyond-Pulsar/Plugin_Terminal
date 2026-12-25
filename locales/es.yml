@@ -1,0 +1,27 @@
+# terminal plugin - es
+
+Terminal.Title: "Terminal"
+Terminal.Prompt.Command: "Escriba un comando o `help`"
+Terminal.Prompt.RunningInput: "Entrada para el comando en ejecución (Ctrl+D la termina)"
+Terminal.CopyOutput: "Copiar salida"
+Terminal.RunAgain: "Ejecutar de nuevo"
+Terminal.Stop: "Detener"
+Terminal.MoreSuggestions: "+%{count} más"
+Terminal.CloseTab: "Cerrar pestaña (Ctrl+Mayús+W)"
+Terminal.NewTab: "Nueva pestaña (Ctrl+Mayús+T)"
+
+
+"The terminal window": "La ventana del terminal"
+"The fixed-width font to draw in. Empty: the first installed of JetBrains Mono, Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono. A font with uneven widths misaligns columns": "La fuente de ancho fijo para dibujar. Vacío: la primera instalada entre JetBrains Mono, Cascadia Mono, Consolas, Menlo y DejaVu Sans Mono. Una fuente con anchos desiguales desalinea las columnas"
+"Text size in pixels": "Tamaño del texto en píxeles"
+"The most lines kept of one command's output; the oldest are dropped. Applies to commands run from then on": "El máximo de líneas que se conservan de la salida de un comando; las más antiguas se descartan. Se aplica a los comandos ejecutados a partir de entonces"
+"The most commands whose output stays in the window; the oldest are removed as new ones run": "El máximo de comandos cuya salida permanece en la ventana; los más antiguos se eliminan al ejecutar otros"
+"History lines of the character grid that full-screen programs run on. Applies to programs started from then on": "Líneas de historial de la cuadrícula de caracteres en la que corren los programas a pantalla completa. Se aplica a los programas iniciados a partir de entonces"
+"Font": "Fuente"
+"Font Size": "Tamaño de fuente"
+"Lines per Command": "Líneas por comando"
+"Commands Kept": "Comandos conservados"
+"Full-Screen Scrollback": "Historial de pantalla completa"
+"Automatic": "Automático"
+"Appearance": "Apariencia"
+"History": "Historial"

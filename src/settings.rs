@@ -80,66 +80,67 @@ fn number((min, max): (usize, usize), step: usize) -> FieldType {
 
 pub(crate) fn schema() -> NamespaceSchema {
     let defaults = TerminalSettings::default();
-    NamespaceSchema::new("Terminal", "The terminal window")
-        .setting(
-            FONT,
-            SchemaEntry::new(
-                "The fixed-width font to draw in. Empty: the first installed of JetBrains \
-                 Mono, Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono. A font with \
-                 uneven widths misaligns columns",
-                "",
-            )
-            .label("Font")
-            .page("Appearance")
-            .field_type(FieldType::TextInput {
-                placeholder: Some("Automatic".into()),
-                multiline: false,
-            }),
+    NamespaceSchema::new(
+        "Terminal",
+        "The terminal window",
+    )
+    .setting(
+        FONT,
+        SchemaEntry::new(
+            "The fixed-width font to draw in. Empty: the first installed of JetBrains Mono, Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono. A font with uneven widths misaligns columns",
+            "",
         )
-        .setting(
-            FONT_SIZE,
-            SchemaEntry::new("Text size in pixels", f64::from(defaults.font_size))
-                .label("Font Size")
-                .page("Appearance")
-                .field_type(FieldType::Slider {
-                    min: 8.0,
-                    max: 32.0,
-                    step: 1.0,
-                }),
+        .label("Font")
+        .page("Appearance")
+        .field_type(FieldType::TextInput {
+            placeholder: Some("Automatic".to_string()),
+            multiline: false,
+        }),
+    )
+    .setting(
+        FONT_SIZE,
+        SchemaEntry::new(
+            "Text size in pixels",
+            f64::from(defaults.font_size),
         )
-        .setting(
-            OUTPUT_LINES,
-            SchemaEntry::new(
-                "The most lines kept of one command's output; the oldest are dropped. Applies \
-                 to commands run from then on",
-                defaults.output_lines as i64,
-            )
-            .label("Lines per Command")
-            .page("History")
-            .field_type(number(OUTPUT_LINE_RANGE, 1_000)),
+        .label("Font Size")
+        .page("Appearance")
+        .field_type(FieldType::Slider {
+            min: 8.0,
+            max: 32.0,
+            step: 1.0,
+        }),
+    )
+    .setting(
+        OUTPUT_LINES,
+        SchemaEntry::new(
+            "The most lines kept of one command's output; the oldest are dropped. Applies to commands run from then on",
+            defaults.output_lines as i64,
         )
-        .setting(
-            KEPT_COMMANDS,
-            SchemaEntry::new(
-                "The most commands whose output stays in the window; the oldest are removed \
-                 as new ones run",
-                defaults.kept_commands as i64,
-            )
-            .label("Commands Kept")
-            .page("History")
-            .field_type(number(KEPT_RANGE, 10)),
+        .label("Lines per Command")
+        .page("History")
+        .field_type(number(OUTPUT_LINE_RANGE, 1_000)),
+    )
+    .setting(
+        KEPT_COMMANDS,
+        SchemaEntry::new(
+            "The most commands whose output stays in the window; the oldest are removed as new ones run",
+            defaults.kept_commands as i64,
         )
-        .setting(
-            SCROLLBACK,
-            SchemaEntry::new(
-                "History lines of the character grid that full-screen programs run on. \
-                 Applies to programs started from then on",
-                defaults.scrollback_lines as i64,
-            )
-            .label("Full-Screen Scrollback")
-            .page("History")
-            .field_type(number(SCROLLBACK_RANGE, 1_000)),
+        .label("Commands Kept")
+        .page("History")
+        .field_type(number(KEPT_RANGE, 10)),
+    )
+    .setting(
+        SCROLLBACK,
+        SchemaEntry::new(
+            "History lines of the character grid that full-screen programs run on. Applies to programs started from then on",
+            defaults.scrollback_lines as i64,
         )
+        .label("Full-Screen Scrollback")
+        .page("History")
+        .field_type(number(SCROLLBACK_RANGE, 1_000)),
+    )
 }
 
 /// The person's terminal settings now (the defaults while the group is not

@@ -27,6 +27,8 @@ pulsar_plugins::installed!("pulsar-plugin.toml", build);
 
 /// Everything the plugin registers: its settings and its status bar button.
 pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
+    // Text registered in English, translated where shown (`locales/`).
+    pulsar_plugins::translations!(p);
     // The terminal's preferences, in the Editor Settings window.
     p.add(pulsar_settings::plugin::PluginEditorSettings {
         origin: p.origin(),
