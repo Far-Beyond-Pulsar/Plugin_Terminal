@@ -93,8 +93,7 @@ impl Highlighter for ThemeHighlighter {
             .into_iter()
             .filter_map(|(range, style)| {
                 let color = style.color?;
-                (color.tag == gpui::TextColorTag::Solid)
-                    .then(|| Span::new(range, rgb(color.solid)))
+                (color.tag == gpui::TextColorTag::Solid).then(|| Span::new(range, rgb(color.solid)))
             })
             .collect()
     }
