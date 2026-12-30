@@ -30,7 +30,7 @@ pulsar-config = { workspace = true }
 
 # Terminal dependencies
 alacritty_terminal = { git = "https://github.com/zed-industries/alacritty.git", rev = "828457c9ff1f7ea0a0469337cc8a37ee3a1b0590" }
-which = "6"
+which = "8"
 
 anyhow = { workspace = true }
 rust-i18n = { workspace = true }
