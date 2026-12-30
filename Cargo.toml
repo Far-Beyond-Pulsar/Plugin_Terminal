@@ -41,6 +41,15 @@ parking_lot = { workspace = true }
 smol = { workspace = true }
 tracing = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# For `alacritty_terminal`: its `rustix-openpty` needs rustix 0.38's `std` feature, which nothing else turns on in a
+# program that links this plugin without the editor, such as the `pulsar` command line.
+rustix = { version = "0.38", default-features = false, features = ["std"] }
+
+[package.metadata.cargo-shear]
+# Named only to turn on its `std` feature on macOS.
+ignored = ["rustix"]
+
 [lints]
 workspace = true
 
