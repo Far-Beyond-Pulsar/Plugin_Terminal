@@ -142,7 +142,7 @@ impl TerminalWindow {
             .rounded_t(px(6.0))
             .bg(background)
             .text_color(foreground)
-            .text_size(px(12.0))
+            .text_xs()
             .when(active, |tab| {
                 tab.border_1().border_b_0().border_color(border)
             })
@@ -155,7 +155,7 @@ impl TerminalWindow {
                 MouseButton::Middle,
                 cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)),
             )
-            .child(Icon::new(IconName::SquareTerminal).size(px(14.0)))
+            .child(Icon::new(IconName::SquareTerminal).size_3p5())
             .child(div().flex_1().min_w_0().truncate().child(title))
             .child(close)
     }
