@@ -17,7 +17,7 @@ ui = { workspace = true }
 
 # Windows: the executable's icon and name, as the editor sets its own.
 [target.'cfg(target_os = "windows")'.build-dependencies]
-winresource = "0.1"
+winresource = { workspace = true }
 
 [lints]
 workspace = true

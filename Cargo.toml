@@ -29,22 +29,19 @@ pulsar_settings = { workspace = true }
 pulsar-config = { workspace = true }
 
 # Terminal dependencies
-alacritty_terminal = { git = "https://github.com/zed-industries/alacritty.git", rev = "828457c9ff1f7ea0a0469337cc8a37ee3a1b0590" }
-which = "8"
+alacritty_terminal = { workspace = true }
 
 anyhow = { workspace = true }
 rust-i18n = { workspace = true }
-serde_json = { workspace = true }
 futures = { workspace = true }
 itertools = { workspace = true }
 parking_lot = { workspace = true }
-smol = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # For `alacritty_terminal`: its `rustix-openpty` needs rustix 0.38's `std` feature, which nothing else turns on in a
 # program that links this plugin without the editor, such as the `pulsar` command line.
-rustix = { version = "0.38", default-features = false, features = ["std"] }
+rustix = { workspace = true, features = ["std"] }
 
 [package.metadata.cargo-shear]
 # Named only to turn on its `std` feature on macOS.
