@@ -337,12 +337,11 @@ impl TerminalElement {
         self.interactivity.on_mouse_down(MouseButton::Left, {
             let focus = focus.clone();
             let terminal = terminal.clone();
-            let origin = origin;
 
             move |e, window, cx| {
                 window.focus(&focus, cx);
                 terminal.update(cx, |terminal, cx| {
-                    terminal.mouse_down(&e, origin, cx);
+                    terminal.mouse_down(e, origin, cx);
                 });
             }
         });
@@ -350,11 +349,10 @@ impl TerminalElement {
         // Left mouse button up
         self.interactivity.on_mouse_up(MouseButton::Left, {
             let terminal = terminal.clone();
-            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
-                    terminal.mouse_up(&e, origin, cx);
+                    terminal.mouse_up(e, origin, cx);
                 });
             }
         });
@@ -362,22 +360,20 @@ impl TerminalElement {
         // Right mouse button (for mouse mode programs)
         self.interactivity.on_mouse_down(MouseButton::Right, {
             let terminal = terminal.clone();
-            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
-                    terminal.mouse_down(&e, origin, cx);
+                    terminal.mouse_down(e, origin, cx);
                 });
             }
         });
 
         self.interactivity.on_mouse_up(MouseButton::Right, {
             let terminal = terminal.clone();
-            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
-                    terminal.mouse_up(&e, origin, cx);
+                    terminal.mouse_up(e, origin, cx);
                 });
             }
         });
@@ -385,22 +381,20 @@ impl TerminalElement {
         // Middle mouse button
         self.interactivity.on_mouse_down(MouseButton::Middle, {
             let terminal = terminal.clone();
-            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
-                    terminal.mouse_down(&e, origin, cx);
+                    terminal.mouse_down(e, origin, cx);
                 });
             }
         });
 
         self.interactivity.on_mouse_up(MouseButton::Middle, {
             let terminal = terminal.clone();
-            let origin = origin;
 
             move |e, _window, cx| {
                 terminal.update(cx, |terminal, cx| {
-                    terminal.mouse_up(&e, origin, cx);
+                    terminal.mouse_up(e, origin, cx);
                 });
             }
         });
@@ -409,7 +403,6 @@ impl TerminalElement {
         window.on_mouse_event({
             let hitbox = hitbox.clone();
             let terminal = terminal.clone();
-            let origin = origin;
 
             move |e: &MouseMoveEvent, phase, _window, cx| {
                 if phase != DispatchPhase::Bubble {
@@ -418,7 +411,7 @@ impl TerminalElement {
                 // Check if mouse is in bounds
                 if hitbox.bounds.contains(&e.position) {
                     terminal.update(cx, |terminal, cx| {
-                        terminal.mouse_move(&e, origin);
+                        terminal.mouse_move(e, origin);
                         cx.notify();
                     });
                 }
@@ -428,7 +421,6 @@ impl TerminalElement {
         // Scroll wheel - from Zed (enhanced with mouse mode support)
         self.interactivity.on_scroll_wheel({
             let terminal = terminal.clone();
-            let origin = origin;
 
             move |event: &ScrollWheelEvent, _phase, cx| {
                 terminal.update(cx, |terminal, cx| {
@@ -567,7 +559,7 @@ impl Element for TerminalElement {
                             session.last_content.display_offset,
                             &text_style,
                             &font,
-                            &theme,
+                            theme,
                         )
                     } else {
                         (Vec::new(), Vec::new())

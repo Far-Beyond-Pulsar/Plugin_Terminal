@@ -22,10 +22,10 @@ fn matches(pattern: &str, name: &str) -> bool {
 }
 
 fn listed(name: &str, options: &Options) -> bool {
-    if options.hidden == Hidden::Skip {
-        if name.starts_with('.') || options.hide.iter().any(|p| matches(p, name)) {
-            return false;
-        }
+    if options.hidden == Hidden::Skip
+        && (name.starts_with('.') || options.hide.iter().any(|p| matches(p, name)))
+    {
+        return false;
     }
     !(options.ignore_backups && name.ends_with('~'))
         && !options.ignore.iter().any(|p| matches(p, name))

@@ -302,7 +302,7 @@ fn arguments(tool: &Tool, words: &[String]) -> Result<String, String> {
             };
             let (name, negated) = match lookup(name) {
                 Some(found) => (found, false),
-                None => match name.strip_prefix("no-").and_then(|n| lookup(n)) {
+                None => match name.strip_prefix("no-").and_then(lookup) {
                     Some(found) if is_boolean(found.1) && inline.is_none() => (found, true),
                     _ => return Err(unknown_argument(tool, name)),
                 },
