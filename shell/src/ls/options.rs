@@ -455,8 +455,8 @@ pub(super) fn parse(args: &[String]) -> Result<(Options, Vec<&str>), String> {
                 return Err(format!("unrecognized option '{arg}' (see ls --help)"));
             }
         } else if arg.len() > 1 && arg.starts_with('-') {
-            let mut flags = arg[1..].char_indices();
-            while let Some((index, flag)) = flags.next() {
+            let flags = arg[1..].char_indices();
+            for (index, flag) in flags {
                 if matches!(flag, 'I' | 'w' | 'T') {
                     let rest = &arg[1 + index + 1..];
                     let value = match rest {

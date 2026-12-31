@@ -13,7 +13,6 @@ use anyhow::{Context as _, Result};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use gpui::*;
 use pulsar_shell::typed::{LineTracker, Typed};
-use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -179,7 +178,6 @@ pub struct TerminalSession {
     /// Where the program was started: `pulsar ...` lines run here.
     directory: PathBuf,
     pub last_content: TerminalContent, // Cache like Zed does
-    events: VecDeque<AlacTermEvent>,   // Event queue
 }
 
 impl TerminalSession {
@@ -237,7 +235,6 @@ impl TerminalSession {
             title: name,
             directory,
             last_content: Default::default(),
-            events: VecDeque::with_capacity(10),
         })
     }
 
@@ -400,8 +397,8 @@ impl TerminalSession {
                 _ => return,
             };
 
-            let x = (point.column.0 as u8 + 32 + 1);
-            let y = (point.line.0 as u8 + 32 + 1);
+            let x = point.column.0 as u8 + 32 + 1;
+            let y = point.line.0 as u8 + 32 + 1;
 
             let bytes = vec![27, b'[', b'M', button_code + 32, x, y];
             self.pty_tx.notify(bytes);
@@ -422,8 +419,8 @@ impl TerminalSession {
         } else {
             // X10 mouse move report
             let button_code: u8 = 32 + 3; // Move with no button
-            let x = (point.column.0 as u8 + 32 + 1);
-            let y = (point.line.0 as u8 + 32 + 1);
+            let x = point.column.0 as u8 + 32 + 1;
+            let y = point.line.0 as u8 + 32 + 1;
 
             let bytes = vec![27, b'[', b'M', button_code, x, y];
             self.pty_tx.notify(bytes);
