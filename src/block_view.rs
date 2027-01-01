@@ -738,7 +738,7 @@ impl BlockTerminal {
                 div()
                     .min_w_0()
                     .truncate()
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(command),
             )
             .child(
