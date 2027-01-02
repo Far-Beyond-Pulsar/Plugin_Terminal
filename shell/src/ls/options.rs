@@ -386,8 +386,7 @@ fn time_field(value: &str) -> Option<TimeField> {
 
 fn time_style(value: &str) -> Option<TimeStyle> {
     if let Some(format) = value.strip_prefix('+') {
-        let valid = chrono::format::StrftimeItems::new(format)
-            .all(|item| item != chrono::format::Item::Error);
+        let valid = jiff::fmt::strtime::format(format, &jiff::ZonedDateTime::default()).is_ok();
         return valid.then(|| TimeStyle::Custom(format.to_string()));
     }
     Some(match value {

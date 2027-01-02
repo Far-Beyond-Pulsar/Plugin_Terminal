@@ -3,7 +3,7 @@
 use std::io::{self, Write};
 use std::time::SystemTime;
 
-use chrono::{DateTime, Local};
+use jiff::{fmt::strtime, tz::TimeZone, Timestamp};
 
 use super::entry::{Entry, Kind};
 use super::options::{Format, Indicator, Options, TimeStyle, Units};
@@ -243,22 +243,25 @@ impl Style<'_> {
     }
 
     fn date(&self, time: SystemTime) -> String {
-        let local: DateTime<Local> = time.into();
+        let Ok(time) = Timestamp::try_from(time) else {
+            return "?".into();
+        };
         let format = match &self.options.time_style {
             TimeStyle::FullIso => "%Y-%m-%d %H:%M:%S%.9f %z",
             TimeStyle::LongIso => "%Y-%m-%d %H:%M",
             TimeStyle::Iso => "%m-%d %H:%M",
             TimeStyle::Custom(format) => format,
             TimeStyle::Locale => {
-                let age = Local::now().signed_duration_since(local);
-                if age.num_days().abs() < 182 {
+                let age = Timestamp::now().duration_since(time);
+                if (age.as_secs() / 86_400).abs() < 182 {
                     "%b %e %H:%M"
                 } else {
                     "%b %e  %Y"
                 }
             }
         };
-        local.format(format).to_string()
+        strtime::format(format, &time.to_zoned_datetime(TimeZone::system()))
+            .unwrap_or_else(|_| "?".into())
     }
 }
 
