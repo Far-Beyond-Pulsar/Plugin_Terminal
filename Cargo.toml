@@ -48,6 +48,8 @@ rustix = { workspace = true, features = ["std"] }
 [package.metadata.cargo-shear]
 # Named only to turn on its `std` feature on macOS.
 ignored = ["rustix"]
+# Empty: the mouse mappings to come, and `ui_tests`, a crate that is only tests.
+ignored-paths = ["src/mappings/mouse.rs", "ui_tests/src/lib.rs"]
 
 [lints]
 workspace = true
