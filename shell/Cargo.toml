@@ -12,7 +12,7 @@ regex = { workspace = true }
 # The arguments of an engine command (`pulsar ...`) are a JSON object.
 serde_json = { workspace = true, features = ["preserve_order"] }
 # Local dates in `ls -l`.
-chrono = { workspace = true }
+jiff = { workspace = true }
 which = { workspace = true }
 
 [dev-dependencies]
