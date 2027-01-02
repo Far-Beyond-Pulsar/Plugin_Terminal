@@ -2,6 +2,8 @@
 name = "editor_terminal"
 version = "0.1.1"
 edition = "2021"
+authors = ["Far Beyond Pulsar"]
+repository = "https://github.com/Far-Beyond-Pulsar/Plugin_Terminal"
 license = "MPL-2.0"
 
 [lib]
